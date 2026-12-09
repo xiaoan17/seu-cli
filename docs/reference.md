@@ -286,6 +286,8 @@ security add-generic-password -U -s seu-sso -a '你的一卡通号' -w
 | `credential_missing` / `credential_unreadable` | 钥匙串缺少或读不到凭据 | 在终端写入或更新钥匙串凭据 |
 | `captcha_required` / `bad_credentials` | 出现验证码或账号密码错误 | 手动完成验证码或更新凭据，不自动重试 |
 | `catalog_unavailable` | `services --live` 读不到数智东南工作台 | 看 `reason`/`requires`，按 `fallback` 退回 `seu-cli services` |
+| `service_unavailable`（`classrooms`） | 站点回的是 HTML 提示页而不是接口数据，带 `status` 和页面 `title`（校外网络实测是 HTTP 421「升级维护中」） | 连上校园网或 VPN 后重跑；不是页面结构变了 |
+| `loans_entry_missing`（`library loans`） | 等不到「我的图书馆」入口：页面没加载出来或站点不给访问 | 同上；入口出现多个才是 `loans_entry_ambiguous` |
 | `browser_timeout` | 等待超时（带 `timeout_ms`） | 本次新建空间自动收掉，已有 `--space` 原样保留 |
 
 登录链路的发版前检查见 [docs/login-smoke.md](login-smoke.md)。
