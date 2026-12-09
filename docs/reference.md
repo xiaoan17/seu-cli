@@ -15,6 +15,12 @@ npm install -g @anbc_17/seu-cli
 seu-cli --version
 ```
 
+平台二进制子包需要镜像站单独同步。使用 `registry.npmmirror.com` 等国内镜像时，若子包尚未同步，`optionalDependencies` 会被 npm 静默跳过：安装显示成功，运行才报「未找到适用于当前平台的 seu-cli 二进制」。此时指定官方源安装即可：
+
+```bash
+npm install -g @anbc_17/seu-cli --registry=https://registry.npmjs.org
+```
+
 无 Node.js 的独立单文件与 `SHA256SUMS` 校验文件可从 [GitHub Releases](https://github.com/xiaoan17/seu-cli/releases/latest) 下载：
 
 ```bash
