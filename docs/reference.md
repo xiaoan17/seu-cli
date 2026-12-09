@@ -21,6 +21,8 @@ seu-cli --version
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 
+Linux 无桌面环境的浏览器依赖安装和校园登录步骤见 [Linux 网页业务指南](linux-browser.md)。
+
 ---
 
 ## 校园服务命令速查

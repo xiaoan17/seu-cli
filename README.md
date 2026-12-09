@@ -65,6 +65,8 @@ install -Dm755 dist/seu-cli-linux-amd64 "$HOME/.local/bin/seu-cli"
 
 Linux 与 Windows 上的 `schema`、静态 `list`、`catalog`、`doctor`、`notices` 和 `repair draft` 均可在无桌面环境运行，无需 Node.js、Swift 或浏览器。`list --live`（`seu-campus`）与 `login --auto`（钥匙串自动登录）目前仅支持 macOS；网页类查询通过 `ego-browser` 运行，亦可用 `SEU_CLI_BROWSER` 指定可执行文件路径。
 
+Linux 无桌面环境安装 Chromium、`ego-browser` 兼容 host、SSH 登录转发和校园认证步骤见 [Linux 网页业务指南](docs/linux-browser.md)。
+
 ## 核心能力板块
 
 已接入 **20 项** 东南大学高频校园服务，所有业务命令统一输出结构化 JSON（退出码 `0` 成功 / `1` 业务未完成 / `2` 参数错误）：
