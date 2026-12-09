@@ -32,13 +32,19 @@
 
 ### npm 全局安装（macOS / Linux / Windows）
 
-需要 **Node.js 18+**，支持 **macOS / Linux / Windows（arm64 与 x64）**。安装主包时会通过 `optionalDependencies` 自动按平台拉取对应原生二进制（约 4 MB）；macOS 额外附带 `seu-campus` 实时工作台辅助程序。
+需要 **Node.js 18+**，支持 **macOS / Linux / Windows（arm64 与 x64）**。安装主包时会通过 `optionalDependencies` 自动按平台拉取对应原生二进制（约 11 MB）；macOS 额外附带 `seu-campus` 实时工作台辅助程序。
 
 ```bash
 npm install -g @anbc_17/seu-cli
 ```
 
 > 离线安装、无 Node.js 独立单文件与 SHA-256 校验见 [GitHub Releases](https://github.com/xiaoan17/seu-cli/releases)；若曾装过旧包名 `seu-cli`，先执行 `npm uninstall -g seu-cli`。
+
+> **国内镜像用户注意**：平台二进制子包需要镜像站单独同步，尚未同步时 `optionalDependencies` 会被 npm 静默跳过——安装显示成功，运行才报「未找到适用于当前平台的 seu-cli 二进制」。遇到这种情况请指定官方源安装：
+>
+> ```bash
+> npm install -g @anbc_17/seu-cli --registry=https://registry.npmjs.org
+> ```
 
 ```bash
 seu-cli doctor                               # 检查本机依赖与校园登录态
@@ -85,9 +91,9 @@ Linux 与 Windows 上的 `schema`、静态 `list`、`catalog`、`doctor`、`noti
 仓库内置可直接挂载的 Agent Skill（[`skill/seu-cli/SKILL.md`](skill/seu-cli/SKILL.md)），也可以把下面这段直接发给 Claude Code / Codex 等带终端权限的 Agent（把最后一行换成你的需求）：
 
 ```text
-请在我的 Mac 上安装并使用 seu-cli（https://github.com/xiaoan17/seu-cli）。
+请在我的电脑上安装并使用 seu-cli（https://github.com/xiaoan17/seu-cli）。
 
-1. 确认在 macOS 且 Node.js >= 18，未安装时运行 npm install -g @anbc_17/seu-cli。
+1. 确认系统是 macOS / Linux / Windows 且 Node.js >= 18，未安装时运行 npm install -g @anbc_17/seu-cli。
 2. 先运行 seu-cli doctor 和 seu-cli list，调用具体命令前用 seu-cli schema <命令> 确认参数与影响。
 3. 若业务命令返回 login_required，停下让我完成校园登录，随后带 --space <space> --resume 继续。
 4. 仅依据命令返回的 JSON 汇报结论或具体阻塞状态；充值与报修仅预填，提交交由我本人完成。
