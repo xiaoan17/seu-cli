@@ -40,6 +40,10 @@ Linux 无桌面环境的浏览器依赖安装和校园登录步骤见 [Linux 网
 | 校园卡消费 | `seu-cli spending --days 7` | 逐笔流水，按天和商户汇总 |
 | 校园网 | `seu-cli network summary` | 网费余额、已用流量、计费方式 |
 | 校园网账务 | `seu-cli network bills`、`seu-cli network topups` | 校园网门户当前显示的月账单和充值明细 |
+| 校园网连接 | `seu-cli network login/logout/status/doctor [--interface NAME]` | 网关认证、指定网卡诊断与状态复核 |
+| 校园网后台重连 | `seu-cli network service start/stop/status`、`seu-cli network config auto-login [on|off]` | systemd 用户服务、macOS LaunchAgent 或 Windows 任务计划 |
+
+`network login` 默认只执行一次。首次登录在终端输入校园网账号和密码，并可选择是否保存以供后台重连。Linux/macOS 保存为属主校验且权限为 `0600` 的本地凭据文件，Windows 使用当前用户 DPAPI。后台服务仅在凭据已保存时启动。`--interface` 使用操作系统网卡名称，登录、注销和网关状态均绑定所选网卡并按其源 IPv4 复核。
 | 报修 | `seu-cli repair history --status 办理中` | 「我的诉求」中指定状态的报修记录 |
 | 研究生课表和考试 | `seu-cli academic timetable`、`seu-cli academic exams` | 当前学期本人可见的课表和考试信息 |
 | 研究生证明 | `seu-cli academic certificate-types` | 当前研究生账号在官方页面可选的证明类型 |
