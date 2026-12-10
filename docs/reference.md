@@ -40,6 +40,8 @@ Linux 无桌面环境的浏览器依赖安装和校园登录步骤见 [Linux 网
 | 校园卡消费 | `seu-cli spending --days 7` | 逐笔流水，按天和商户汇总 |
 | 校园网 | `seu-cli network summary` | 网费余额、已用流量、计费方式 |
 | 校园网账务 | `seu-cli network bills`、`seu-cli network topups` | 校园网门户当前显示的月账单和充值明细 |
+| 校园网连接 | `seu-cli network login/logout/status/doctor [--interface NAME]` | 网关认证、指定网卡诊断与状态复核 |
+| 校园网后台重连 | `seu-cli network service start/stop/status`、`seu-cli network config auto-login [on|off]` | systemd 用户服务、macOS LaunchAgent 或 Windows 任务计划 |
 | 报修 | `seu-cli repair history --status 办理中` | 「我的诉求」中指定状态的报修记录 |
 | 研究生课表和考试 | `seu-cli academic timetable`、`seu-cli academic exams` | 当前学期本人可见的课表和考试信息 |
 | 研究生证明 | `seu-cli academic certificate-types` | 当前研究生账号在官方页面可选的证明类型 |
@@ -60,6 +62,10 @@ Linux 无桌面环境的浏览器依赖安装和校园登录步骤见 [Linux 网
 | 校历 | `seu-cli campus calendar` | 当前学年公开校历及附件，用 `--year` 指定学年 |
 | 接驳车 | `seu-cli campus shuttle` | 官方公告和实时班次入口 |
 | 公开通知与讲座 | `seu-cli notices digest --category 讲座` | 全校各部门与学院的公开通知、讲座预告，按分类汇总 |
+
+`network login` 默认只执行一次。首次登录按终端提示输入校园网账号和密码，可选择在新会话验证成功后将凭据保存以供后台重连。Linux/macOS 使用属主校验且权限为 `0600` 的本地文件，Windows 使用当前用户 DPAPI。后台服务仅在凭据已保存时启动。`--interface` 使用操作系统网卡名称，登录、注销和网关状态均按所选网卡的源 IPv4 复核。
+
+需要更新凭据时，可先停止后台重连并注销当前会话，再运行 `seu-cli network login --prompt-credentials`。保存成功后可通过 `network service start` 恢复后台重连。
 
 ### 消费统计与账单诊断（`spending`）
 
@@ -326,7 +332,7 @@ npm run pack:release
 
 产物分为两部分：
 - `dist/npm/`：主包 `@anbc_17/seu-cli` 与 6 个平台子包（`darwin` / `linux` / `win32` × `arm64` / `x64`）的 `.tgz`。
-- `dist/release/`：6 个平台的无 Node.js 独立单文件二进制与 `SHA256SUMS`。
+- `dist/release/`：6 个平台的无 Node.js 独立单文件二进制、`THIRD_PARTY_NOTICES.txt` 与 `SHA256SUMS`。
 
 提交样例时请使用虚构数据，个人诊断文件请放在 Git 忽略的 `exports/` 或 `local/` 内。
 
