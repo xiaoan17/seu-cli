@@ -108,14 +108,14 @@ func readNetworkCredentials(cmd *cobra.Command) (networkCredentials, error) {
 		return networkCredentials{}, errors.New("network login requires an interactive terminal or credentials saved with a previous login")
 	}
 	reader := bufio.NewReader(cmd.InOrStdin())
-	fmt.Fprint(cmd.OutOrStdout(), "校园网账号：")
+	fmt.Fprint(cmd.ErrOrStderr(), "校园网账号：")
 	username, err := reader.ReadString('\n')
 	if err != nil {
 		return networkCredentials{}, errors.New("could not read campus account")
 	}
-	fmt.Fprint(cmd.OutOrStdout(), "校园网密码：")
+	fmt.Fprint(cmd.ErrOrStderr(), "校园网密码：")
 	password, err := readNetworkPassword()
-	fmt.Fprintln(cmd.OutOrStdout())
+	fmt.Fprintln(cmd.ErrOrStderr())
 	if err != nil {
 		return networkCredentials{}, errors.New("could not securely read campus password")
 	}
@@ -142,45 +142,73 @@ func selectedNetwork(ctx context.Context, name string) (networkportal.Client, ne
 	return networkportal.NewForInterface(ctx, name)
 }
 
+type networkLoginClient interface {
+	Login(context.Context, string, string) error
+	CampusOnline(context.Context) (bool, error)
+	Online(context.Context) bool
+}
+
+func loginToNetwork(ctx context.Context, client networkLoginClient, credentials networkCredentials, save bool) (bool, error) {
+	loginErr := client.Login(ctx, credentials.Username, credentials.Password)
+	alreadyOnline := errors.Is(loginErr, networkportal.ErrAlreadyOnline)
+	if loginErr != nil && !alreadyOnline {
+		return false, loginErr
+	}
+	online, err := client.CampusOnline(ctx)
+	if err != nil {
+		return false, err
+	}
+	if !online {
+		return false, errors.New("gateway accepted login but did not list the selected interface as online")
+	}
+	if !client.Online(ctx) {
+		return false, errors.New("gateway login is verified but external connectivity is unavailable on the selected interface")
+	}
+	if !save || alreadyOnline {
+		return false, nil
+	}
+	if err := saveNetworkCredentials(credentials); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func addNetworkGateway(group *cobra.Command, commands *registry) {
 	login := &cobra.Command{Use: "login", Short: "使用校园网账号登录网关", Args: cobra.NoArgs}
 	login.Flags().String("interface", "", "指定 OS 网卡名称")
+	login.Flags().Bool("prompt-credentials", false, "重新输入账号密码以更新已保存的凭据")
 	commands.add(group, login, "campus_network_credentials", "write", func(cmd *cobra.Command, _ []string) (result, error) {
 		name, _ := cmd.Flags().GetString("interface")
+		prompt, _ := cmd.Flags().GetBool("prompt-credentials")
 		client, route, err := selectedNetwork(cmd.Context(), name)
 		if err != nil {
 			return result{}, err
 		}
-		credentials, err := loadNetworkCredentials()
-		if err != nil {
+		var credentials networkCredentials
+		if !prompt {
+			credentials, err = loadNetworkCredentials()
+		}
+		save := false
+		if prompt || err != nil {
 			credentials, err = readNetworkCredentials(cmd)
 			if err != nil {
 				return result{}, err
 			}
-			fmt.Fprint(cmd.OutOrStdout(), "保存校园网凭据以供后台自动重连？[y/N] ")
+			fmt.Fprint(cmd.ErrOrStderr(), "登录成功后保存校园网凭据以供后台自动重连？[y/N] ")
 			answer, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
-			if strings.EqualFold(strings.TrimSpace(answer), "y") || strings.EqualFold(strings.TrimSpace(answer), "yes") {
-				if err := saveNetworkCredentials(credentials); err != nil {
-					return result{}, err
-				}
-			}
+			answer = strings.ToLower(strings.TrimSpace(answer))
+			save = answer == "y" || answer == "yes"
 		}
 		ctx, cancel := context.WithTimeout(cmd.Context(), 45*time.Second)
 		defer cancel()
-		if err := client.Login(ctx, credentials.Username, credentials.Password); err != nil {
-			return result{}, err
-		}
-		online, err := client.CampusOnline(ctx)
+		saved, err := loginToNetwork(ctx, client, credentials, save)
 		if err != nil {
 			return result{}, err
 		}
-		if !online {
-			return result{}, errors.New("gateway accepted login but did not list the selected interface as online")
+		if save && !saved {
+			fmt.Fprintln(cmd.ErrOrStderr(), "网关已有会话，未验证本次输入。请注销后重新登录以更新凭据。")
 		}
-		if !client.Online(ctx) {
-			return result{}, errors.New("gateway login is verified but external connectivity is unavailable on the selected interface")
-		}
-		return result{body: object{"state": "ok", "interface": route.Interface, "source_ipv4": route.Source.String(), "gateway_online": true, "internet": true}}, nil
+		return result{body: object{"state": "ok", "interface": route.Interface, "source_ipv4": route.Source.String(), "gateway_online": true, "internet": true, "credentials_saved": saved}}, nil
 	})
 
 	logout := &cobra.Command{Use: "logout", Short: "注销指定校园网网卡的网关会话", Args: cobra.NoArgs}

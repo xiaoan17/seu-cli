@@ -6,43 +6,73 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"strings"
+	"time"
 )
 
 type windowsNetworkService struct{}
 
+const windowsNetworkTask = "SEU-CLI-Network"
+
 func newNetworkBackgroundService() (networkBackgroundService, error) {
 	return windowsNetworkService{}, nil
 }
-func (windowsNetworkService) start(ctx context.Context, executable string) error {
-	const taskName = "SEU-CLI-Network"
-	previous, queryErr := networkServiceCommand(ctx, "schtasks.exe", "/Query", "/TN", taskName, "/XML")
-	if queryErr != nil && !strings.Contains(strings.ToLower(queryErr.Error()), "cannot find") {
-		return queryErr
+
+func queryWindowsNetworkTask(ctx context.Context, taskName string, flags ...string) (string, bool, error) {
+	args := append([]string{"/Query", "/TN", taskName, "/HRESULT"}, flags...)
+	output, err := networkServiceCommand(ctx, "schtasks.exe", args...)
+	var exit *exec.ExitError
+	const taskNotFound = 0x80070002
+	if errors.As(err, &exit) && uint32(exit.ExitCode()) == taskNotFound {
+		return "", false, nil
 	}
-	_, err := networkServiceCommand(ctx, "schtasks.exe", "/Create", "/F", "/SC", "ONLOGON", "/TN", taskName, "/TR", `"`+executable+`" network _service-run`)
-	if err == nil {
-		_, err = networkServiceCommand(ctx, "schtasks.exe", "/Run", "/TN", taskName)
+	return output, err == nil, err
+}
+
+func (s windowsNetworkService) start(ctx context.Context, executable string) error {
+	previous, existed, err := queryWindowsNetworkTask(ctx, windowsNetworkTask, "/XML")
+	if err != nil {
+		return err
 	}
+	create := []string{"/Create", "/SC", "ONLOGON", "/TN", windowsNetworkTask, "/TR", `"` + executable + `" network _service-run`}
+	if existed {
+		create = append(create, "/F")
+	}
+	if _, err := networkServiceCommand(ctx, "schtasks.exe", create...); err != nil {
+		return err
+	}
+	_, err = networkServiceCommand(ctx, "schtasks.exe", "/Run", "/TN", windowsNetworkTask)
 	if err == nil {
-		var status string
-		status, err = (windowsNetworkService{}).status(ctx)
-		if err == nil && taskSchedulerState(status) != "running" {
-			err = errors.New("Task Scheduler did not start the network worker")
-		}
+		err = s.waitForStart(ctx)
 	}
 	if err == nil {
 		return nil
 	}
-	rollbackErr := restoreWindowsNetworkTask(ctx, previous, queryErr == nil)
+	rollbackErr := restoreWindowsNetworkTask(ctx, previous, existed)
 	return errors.Join(err, rollbackErr)
 }
 
+func (s windowsNetworkService) waitForStart(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for {
+		status, err := s.status(ctx)
+		if err != nil {
+			return err
+		}
+		if taskSchedulerState(status) == "running" {
+			return nil
+		}
+		if err := waitNetwork(ctx, 250*time.Millisecond); err != nil {
+			return errors.New("Task Scheduler did not start the network worker")
+		}
+	}
+}
+
 func restoreWindowsNetworkTask(ctx context.Context, previous string, existed bool) error {
-	const taskName = "SEU-CLI-Network"
 	if !existed {
-		_, err := networkServiceCommand(context.WithoutCancel(ctx), "schtasks.exe", "/Delete", "/F", "/TN", taskName)
+		_, err := networkServiceCommand(context.WithoutCancel(ctx), "schtasks.exe", "/Delete", "/F", "/TN", windowsNetworkTask)
 		return err
 	}
 	file, err := os.CreateTemp("", "seu-cli-network-*.xml")
@@ -58,7 +88,7 @@ func restoreWindowsNetworkTask(ctx context.Context, previous string, existed boo
 	if err := file.Close(); err != nil {
 		return err
 	}
-	_, err = networkServiceCommand(context.WithoutCancel(ctx), "schtasks.exe", "/Create", "/F", "/TN", taskName, "/XML", filepath.Clean(name))
+	_, err = networkServiceCommand(context.WithoutCancel(ctx), "schtasks.exe", "/Create", "/F", "/TN", windowsNetworkTask, "/XML", filepath.Clean(name))
 	return err
 }
 func (windowsNetworkService) stop(ctx context.Context) error {
@@ -70,20 +100,20 @@ func (windowsNetworkService) stop(ctx context.Context) error {
 		return nil
 	}
 	if taskSchedulerState(state) == "running" {
-		if _, err = networkServiceCommand(ctx, "schtasks.exe", "/End", "/TN", "SEU-CLI-Network"); err != nil {
+		if _, err = networkServiceCommand(ctx, "schtasks.exe", "/End", "/TN", windowsNetworkTask); err != nil {
 			return err
 		}
 	}
-	_, err = networkServiceCommand(ctx, "schtasks.exe", "/Delete", "/F", "/TN", "SEU-CLI-Network")
+	_, err = networkServiceCommand(ctx, "schtasks.exe", "/Delete", "/F", "/TN", windowsNetworkTask)
 	return err
 }
 func (windowsNetworkService) status(ctx context.Context) (string, error) {
-	output, err := networkServiceCommand(ctx, "schtasks.exe", "/Query", "/TN", "SEU-CLI-Network", "/FO", "LIST", "/V")
+	output, exists, err := queryWindowsNetworkTask(ctx, windowsNetworkTask, "/FO", "LIST", "/V")
 	if err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "cannot find") {
-			return "not registered", nil
-		}
 		return "", err
+	}
+	if !exists {
+		return "not registered", nil
 	}
 	state := taskSchedulerState(output)
 	if state == "" {

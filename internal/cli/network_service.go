@@ -182,10 +182,6 @@ func readNetworkWorkerStatus() string {
 }
 
 func runNetworkWorker(ctx context.Context) error {
-	credentials, err := loadNetworkCredentials()
-	if err != nil {
-		return errors.New("saved network credentials are unavailable")
-	}
 	writeNetworkWorkerStatus("")
 	for ctx.Err() == nil {
 		if enabled, err := networkAutoLoginEnabled(); err != nil {
@@ -216,7 +212,12 @@ func runNetworkWorker(ctx context.Context) error {
 				}
 				continue
 			}
-			if loginErr := route.Login(ctx, credentials.Username, credentials.Password); loginErr != nil && !isTemporaryNetworkError(loginErr) {
+			credentials, err := loadNetworkCredentials()
+			if err != nil {
+				return stopNetworkWorkerForAuthentication()
+			}
+			loginErr := route.Login(ctx, credentials.Username, credentials.Password)
+			if loginErr != nil && !errors.Is(loginErr, networkportal.ErrAlreadyOnline) && !isTemporaryNetworkError(loginErr) {
 				return stopNetworkWorkerForAuthentication()
 			}
 		} else {

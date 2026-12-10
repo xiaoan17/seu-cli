@@ -32,6 +32,9 @@ type TemporaryError string
 
 func (e TemporaryError) Error() string { return string(e) }
 
+// ErrAlreadyOnline indicates an existing session without a new credential check.
+var ErrAlreadyOnline = errors.New("campus portal reports an existing login")
+
 type Client struct {
 	http         *http.Client
 	sourceIPv4   func(context.Context) (string, error)
@@ -117,7 +120,7 @@ func (c Client) request(ctx context.Context, endpoint string, fields url.Values)
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		message := fmt.Sprintf("campus portal returned HTTP %d", response.StatusCode)
-		if response.StatusCode == 408 || response.StatusCode >= 500 {
+		if response.StatusCode == http.StatusRequestTimeout || response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= 500 {
 			return nil, TemporaryError(message)
 		}
 		return nil, errors.New(message)
@@ -189,14 +192,14 @@ func (c Client) Login(ctx context.Context, username, password string) error {
 	if err != nil {
 		return err
 	}
-	if accepted(reply) {
-		return nil
-	}
 	message := strings.ToLower(fmt.Sprint(reply["msg"]))
 	for _, online := range []string{"already online", "already logged in", "已在线", "已登录"} {
 		if strings.Contains(message, online) {
-			return nil
+			return ErrAlreadyOnline
 		}
+	}
+	if accepted(reply) {
+		return nil
 	}
 	return errors.New("campus portal rejected the login; check your account and password")
 }

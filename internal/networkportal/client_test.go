@@ -18,6 +18,7 @@ func (f testTransport) RoundTrip(r *http.Request) (*http.Response, error) { retu
 func TestLoginFollowsCampusProtocolWithoutLoggingCredentials(t *testing.T) {
 	c := New()
 	c.sourceIPv4 = func(context.Context) (string, error) { return "192.0.2.10", nil }
+	loginBody := `dr1005({"result":"1"});`
 	c.http.Transport = testTransport(func(r *http.Request) (*http.Response, error) {
 		fields := r.URL.Query()
 		if r.URL.Scheme != "https" || r.URL.Host != portalAddress || fields.Get("wlan_user_ip") != "192.0.2.10" {
@@ -34,7 +35,7 @@ func TestLoginFollowsCampusProtocolWithoutLoggingCredentials(t *testing.T) {
 			if fields.Get("user_password") != "example & secret" {
 				t.Fatal("credential did not round trip")
 			}
-			body = `dr1005({"result":"1"});`
+			body = loginBody
 		default:
 			t.Fatalf("unexpected endpoint %s", r.URL.Path)
 		}
@@ -42,6 +43,10 @@ func TestLoginFollowsCampusProtocolWithoutLoggingCredentials(t *testing.T) {
 	})
 	if err := c.Login(context.Background(), "account", "example & secret"); err != nil {
 		t.Fatal(err)
+	}
+	loginBody = `dr1005({"result":"1","msg":"already online"});`
+	if err := c.Login(context.Background(), "account", "example & secret"); !errors.Is(err, ErrAlreadyOnline) {
+		t.Fatalf("existing session error = %v, want %v", err, ErrAlreadyOnline)
 	}
 }
 
@@ -62,6 +67,13 @@ func TestRequestRejectsRedirectAndSanitizesErrors(t *testing.T) {
 	var temporary TemporaryError
 	if !errors.As(err, &temporary) || strings.Contains(err.Error(), "secret") {
 		t.Fatalf("unsafe transport error: %v", err)
+	}
+	c.http.Transport = testTransport(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusTooManyRequests, Body: http.NoBody}, nil
+	})
+	_, err = c.request(context.Background(), "login", url.Values{"user_password": {"secret"}})
+	if !errors.As(err, &temporary) {
+		t.Fatalf("rate limit should be retryable: %v", err)
 	}
 	c.http.Transport = testTransport(func(*http.Request) (*http.Response, error) {
 		return nil, &tls.CertificateVerificationError{Err: errors.New("secret tls detail")}
