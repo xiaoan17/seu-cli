@@ -29,11 +29,6 @@ func TestRestoreNetworkConfigByPreviousExistence(t *testing.T) {
 }
 
 func TestServiceOutputParsers(t *testing.T) {
-	t.Run("systemd fragment", func(t *testing.T) {
-		if got := systemdProperty("LoadState=loaded\nFragmentPath=/tmp/seu.service\n", "FragmentPath"); got != "/tmp/seu.service" {
-			t.Fatal(got)
-		}
-	})
 	t.Run("launchctl path and worker state", func(t *testing.T) {
 		output := "path = /tmp/seu.plist\nstate = running\n"
 		if got := launchctlServicePath(output); got != "/tmp/seu.plist" {

@@ -29,6 +29,7 @@ func TestNetworkCommandSchema(t *testing.T) {
 
 func TestNetworkCredentialStorage(t *testing.T) {
 	config := t.TempDir()
+	t.Setenv("HOME", config)
 	t.Setenv("XDG_CONFIG_HOME", config)
 	t.Setenv("APPDATA", config)
 	want := networkCredentials{Username: "account", Password: "secret"}
