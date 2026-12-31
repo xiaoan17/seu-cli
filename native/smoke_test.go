@@ -70,7 +70,9 @@ func TestMain(m *testing.M) {
 	if action == "login" || strings.HasSuffix(action, ".login") || strings.HasPrefix(action, "reuse") {
 		profile = loginProfile(name)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	// Include WebView2's first-run profile setup in the same 30s budget
+	// as a production silent login. The parent still bounds each process.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if action == "silent-challenge" {
 		var observed bool
@@ -90,6 +92,7 @@ func TestMain(m *testing.M) {
 		var out, errs bytes.Buffer
 		code := cli.RunStandalone(ctx, version, fn, []string{"login", "--silent"}, &out, &errs)
 		if code != 1 || !observed || !strings.Contains(out.String(), "login_required") {
+			fmt.Fprintf(os.Stderr, "silent challenge: exit=%d hidden page loaded=%t deadline=%v\n", code, observed, ctx.Err())
 			os.Exit(1)
 		}
 		fmt.Println("verified", action)
