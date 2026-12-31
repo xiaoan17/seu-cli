@@ -30,14 +30,7 @@
 
 ## 安装与快速开始
 
-当前分支是 1.0.0-dev。以下原生登录参数适用于本地构建，已发布的旧版不具备这些选项。可在仓库根目录用 Go 1.27.3 或更高版本构建。
-
-```bash
-mkdir -p build
-CGO_ENABLED=0 go build -o build/seu-cli-v1 ./cmd/seu-cli
-./build/seu-cli-v1 doctor
-./build/seu-cli-v1 schema
-```
+**v2.0.0 使用 MyGO 和系统 WebView。** 网页业务不再依赖 Ego Lite 或 ego-browser。已有用户请先阅读 [2.0 升级说明](docs/releases/v2.0.0.md)。旧版源码保留在 [archive/v0.13.0](https://github.com/xiaoan17/seu-cli/tree/archive/v0.13.0) 分支。
 
 ### npm 全局安装（macOS / Linux / Windows）
 
@@ -67,7 +60,9 @@ seu-cli notices digest --category 讲座        # 聚合全校公开讲座通知
 
 ---
 
-### 独立单文件（无 Node.js 环境）
+### 独立程序（无 Node.js 环境）
+
+从 [GitHub Releases](https://github.com/xiaoan17/seu-cli/releases) 下载对应平台的压缩包，按 `SHA256SUMS` 校验后解压。保留程序名 `seu-cli` 或 `seu-cli.exe`，方便后续版本复用专用 WebView 数据。macOS 用户如需 `list --live`，请同时保留 `seu-campus`。本地构建步骤见 [原生 CLI 说明](native/README.md)。
 
 从源码构建 Linux 单文件需要 Go 1.27.3+、Node.js 18+ 和 `sha256sum`，也可直接运行 `npm run pack:release`（macOS 上）一次性产出全平台独立单文件与 `SHA256SUMS` 到 `dist/release/`：
 
@@ -80,7 +75,7 @@ install -Dm755 dist/seu-cli-linux-amd64 "$HOME/.local/bin/seu-cli"
 
 直接运行单文件无需 Node.js。`schema`、静态 `list`、`catalog`、`notices` 和 `repair draft` 可在无桌面环境运行。网页业务使用 macOS WKWebView、Windows WebView2 或 Linux WebKitGTK。实时工作台 `list --live` 仍依赖 macOS 辅助程序。详见 [Linux 网页业务指南](docs/linux-browser.md)。
 
-macOS 上，日常查询、`session` 和 `login --silent` 会在读取 CLI 业务会话密钥时禁止钥匙串弹窗。若系统要求授权，命令会返回 `keychain_authorization_required`。此时先核对程序来源和路径，再用同一份程序执行相应的 `login`，只在 macOS 系统对话框里授权。临时签名的开发版重新构建后可能再次要求授权。拒绝读取会保留已有的加密会话，无需清除设备或重置校园密码。
+macOS 上，日常查询、`session` 和 `login --silent` 会在读取 CLI 业务会话密钥时禁止钥匙串弹窗。若系统要求授权，命令会返回 `keychain_authorization_required`。此时先核对程序来源和路径，再用同一份程序执行相应的 `login`，只在 macOS 系统对话框里授权。使用临时签名的程序升级后可能再次要求授权。拒绝读取会保留已有的加密会话，无需清除设备或重置校园密码。
 
 默认 `doctor` 不访问凭据库。可选的 `doctor --probe` 会在隔离窗口渲染离线页，并使用独立的随机测试条目验证系统凭据库的写入、读取和删除。系统可能弹出授权提示。诊断不会访问校园站点。
 

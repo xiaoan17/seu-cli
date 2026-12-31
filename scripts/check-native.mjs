@@ -15,6 +15,18 @@ for (const dep of Object.keys(pkg.optionalDependencies)) {
     assert(!data.includes(marker), key + " embeds " + marker);
   }
   assert(data.includes("seu-cli-login-v1"), key + " has no native session");
+  const stem = key.replace("win32-", "windows-").replace("-x64", "-amd64");
+  const windows = key.startsWith("win32-");
+  const archive = join(root, "dist", "release", "seu-cli-" + stem + (windows ? ".zip" : ".tar.gz"));
+  const members = execFileSync(windows ? "unzip" : "tar", windows ? ["-Z1", archive] : ["-tzf", archive], {encoding: "utf8"});
+  const expected = [exe, "THIRD_PARTY_NOTICES.txt"];
+  if (key.startsWith("darwin-")) expected.push("seu-campus");
+  assert.deepEqual(members.trim().split(/\r?\n/).sort(), expected.sort());
+  for (const file of expected) {
+    const bytes = execFileSync(windows ? "unzip" : "tar", windows ? ["-p", archive, file] : ["-xOzf", archive, file], {maxBuffer: 64 << 20});
+    const original = file === "THIRD_PARTY_NOTICES.txt" ? join(root, "dist", "release", file) : join(bin, "..", file);
+    assert(bytes.equals(readFileSync(original)), key + " archive mismatch: " + file);
+  }
   if (key === process.platform + "-" + process.arch) {
     const run = (...args) => execFileSync(bin, args, {encoding: "utf8"});
     assert.equal(run("--version").trim(), "seu-cli " + pkg.version);

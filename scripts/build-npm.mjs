@@ -52,6 +52,10 @@ if (checkSyncOnly) {
   process.exit(0);
 }
 
+if (packRelease && skipSwift) {
+  throw new Error("macOS release packages require the seu-campus helper");
+}
+
 const notices = execFileSync(process.execPath, ["scripts/third-party-notices.mjs"], { cwd: root });
 const buildDir = join(root, "build");
 const destination = join(buildDir, "npm-packages");
@@ -153,6 +157,22 @@ try {
       const dstBin = join(releaseDir, releaseName);
       copyFileSync(srcBin, dstBin);
       checksumLines.push(`${sha256File(dstBin)}  ${releaseName}`);
+
+      // Keep the installed executable name stable across updates and architectures.
+      // Only archive the two approved executables and the dependency notices.
+      const archive = "seu-cli-" + target.goos + "-" + target.goarch +
+        (target.os === "win32" ? ".zip" : ".tar.gz");
+      const output = join(releaseDir, archive);
+      const bundle = join(destination, target.key);
+      if (target.os === "win32") {
+        execFileSync("zip", ["-q", "-j", output, srcBin, join(bundle, noticeName)]);
+      } else {
+        const names = target.swift ? ["seu-cli", "seu-campus"] : ["seu-cli"];
+        execFileSync("tar", ["-czf", output, "-C", "bin", ...names, "-C", "..", noticeName], {
+          cwd: bundle, env: { ...process.env, COPYFILE_DISABLE: "1" },
+        });
+      }
+      checksumLines.push(`${sha256File(output)}  ${archive}`);
 
       execFileSync("npm", ["pack", "--pack-destination", npmDistDir], {
         cwd: join(destination, target.key),
