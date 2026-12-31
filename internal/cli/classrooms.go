@@ -242,20 +242,6 @@ func classroomsTreeReport(reply browserReply) (object, error) {
 	}, nil
 }
 
-// classroomsFinish 只收掉本次自己新建的任务空间；待登录的空间必须留给用户。
-func classroomsFinish(cmd *cobra.Command, reply browserReply) {
-	var newSpace bool
-	_ = json.Unmarshal(reply["new_space"], &newSpace)
-	delete(reply, "new_space")
-	if !newSpace {
-		return
-	}
-	if slices.Contains([]string{"login_required", "login_pending", "resume_required"}, reply.state()) {
-		return
-	}
-	finishLookup(cmd.Context(), reply)
-}
-
 func addClassrooms(root *cobra.Command, commands *registry) {
 	cmd := &cobra.Command{
 		Use:   "classrooms",
@@ -287,8 +273,6 @@ func addClassrooms(root *cobra.Command, commands *registry) {
 		}
 		return nil
 	}
-	var session sessionFlags
-	session.bind(cmd, "教室查借查询")
 	commands.add(root, cmd, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
 		wantedCampus := ""
 		if strings.TrimSpace(campus) != "" {
@@ -320,7 +304,7 @@ func addClassrooms(root *cobra.Command, commands *registry) {
 			}
 			wantedDate = checked
 		}
-		input := session.input(cmd)
+		input := browserInput(cmd)
 		input["campus"], input["building"], input["date"] = wantedCampus, wantedBuilding, wantedDate
 		if cmd.Flags().Changed("seats") {
 			value, err := classroomsSeats(seats)
@@ -329,12 +313,11 @@ func addClassrooms(root *cobra.Command, commands *registry) {
 			}
 			input["seats"] = value
 		}
-		reply, err := callBrowser(cmd.Context(), campusBrowser+readClassrooms, input, 120*time.Second)
+		reply, err := callBrowser(cmd.Context(), "classrooms", input, 120*time.Second)
 		if err != nil {
 			return result{}, err
 		}
 		state := reply.state()
-		classroomsFinish(cmd, reply)
 		if !slices.Contains(classroomsVerifiedStates, state) {
 			return reply.result("ok"), nil
 		}

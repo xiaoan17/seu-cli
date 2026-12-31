@@ -37,28 +37,19 @@ func addPortalTasks(group *cobra.Command, commands *registry) {
 		}
 		return nil
 	}
-	var session sessionFlags
-	session.bind(cmd, "个人中心待办")
 	commands.add(group, cmd, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
-		input := session.input(cmd)
+		input := browserInput(cmd)
 		input["view"] = view
-		reply, err := callBrowser(cmd.Context(), campusBrowser+readPortalTasks, input, 90*time.Second)
+		reply, err := callBrowser(cmd.Context(), "portal_tasks", input, 90*time.Second)
 		if err != nil {
 			return result{}, err
 		}
-		var newSpace bool
-		_ = json.Unmarshal(reply["new_space"], &newSpace)
-		delete(reply, "new_space")
 		if reply.state() != "ok" {
 			return reply.result("ok"), nil
 		}
 		records, err := decodePortalTasks(reply, view)
 		if err != nil {
 			return result{}, err
-		}
-		// 只在成功且空间是本次新建时收掉；登录待办等状态要把空间留给用户。
-		if newSpace {
-			finishLookup(cmd.Context(), reply)
 		}
 		report := object{"state": "ok", "view": view, "scope": "first_visible_page", "records": records, "count": len(records)}
 		if raw, present := reply["space"]; present {

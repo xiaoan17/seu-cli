@@ -845,7 +845,7 @@ func TestLoginScriptReusesTheSharedJudgements(t *testing.T) {
 			t.Errorf("login.js 没有复用共享的 %s", use)
 		}
 	}
-	if !strings.HasPrefix(loginScript, campusBrowser) || !strings.HasSuffix(loginScript, loginBrowser) {
+	if !strings.HasPrefix(loginScript(), campusBrowser) || !strings.HasSuffix(loginScript(), loginBrowser) {
 		t.Error("login.go 必须按业务脚本的方式拼接：campusBrowser + loginBrowser")
 	}
 }

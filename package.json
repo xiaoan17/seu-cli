@@ -1,6 +1,6 @@
 {
   "name": "@anbc_17/seu-cli",
-  "version": "0.13.0",
+  "version": "1.0.0-dev",
   "description": "Southeast University campus services CLI (macOS, Linux, Windows)",
   "bin": {
     "seu-cli": "bin/seu-cli.cjs",
@@ -8,7 +8,8 @@
   },
   "files": [
     "bin/*.cjs",
-    "internal/networkportal/LICENSE"
+    "internal/networkportal/LICENSE",
+    "skill/seu-cli/"
   ],
   "os": [
     "darwin",
@@ -20,12 +21,12 @@
     "x64"
   ],
   "optionalDependencies": {
-    "@anbc_17/seu-cli-darwin-arm64": "0.13.0",
-    "@anbc_17/seu-cli-darwin-x64": "0.13.0",
-    "@anbc_17/seu-cli-linux-arm64": "0.13.0",
-    "@anbc_17/seu-cli-linux-x64": "0.13.0",
-    "@anbc_17/seu-cli-win32-arm64": "0.13.0",
-    "@anbc_17/seu-cli-win32-x64": "0.13.0"
+    "@anbc_17/seu-cli-darwin-arm64": "1.0.0-dev",
+    "@anbc_17/seu-cli-darwin-x64": "1.0.0-dev",
+    "@anbc_17/seu-cli-linux-arm64": "1.0.0-dev",
+    "@anbc_17/seu-cli-linux-x64": "1.0.0-dev",
+    "@anbc_17/seu-cli-win32-arm64": "1.0.0-dev",
+    "@anbc_17/seu-cli-win32-x64": "1.0.0-dev"
   },
   "publishConfig": {
     "access": "public"

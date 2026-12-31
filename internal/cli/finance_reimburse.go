@@ -47,10 +47,8 @@ func addFinanceReimburse(group *cobra.Command, commands *registry) {
 	history := false
 	reimbursements.Flags().BoolVar(&history, "history", false,
 		"改读左侧菜单里的「历史报销单」；该页表格列未实测，只做结构核验")
-	var reimbursementSession sessionFlags
-	reimbursementSession.bind(reimbursements, "财务处综合信息查询")
 	commands.add(group, reimbursements, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
-		input := reimbursementSession.input(cmd)
+		input := browserInput(cmd)
 		input["command"], input["history"] = "reimbursements", history
 		return reimburseLookup(cmd, input)
 	})
@@ -58,10 +56,8 @@ func addFinanceReimburse(group *cobra.Command, commands *registry) {
 	remuneration := &cobra.Command{
 		Use: "remuneration", Short: "查询财务处综合信息平台的酬金发放记录（只读，字段与筛选条件未实测）", Args: cobra.NoArgs,
 	}
-	var remunerationSession sessionFlags
-	remunerationSession.bind(remuneration, "财务处综合信息查询")
 	commands.add(group, remuneration, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
-		input := remunerationSession.input(cmd)
+		input := browserInput(cmd)
 		input["command"], input["history"] = "remuneration", false
 		return reimburseLookup(cmd, input)
 	})
@@ -75,10 +71,8 @@ func addFinanceReimburse(group *cobra.Command, commands *registry) {
 		"核对功能下拉当前所选项（如「经费负责人查询」）；只读不切换，不一致时报 unverified")
 	projects.Flags().StringVar(&year, "year", "",
 		"核对年度下拉当前所选项；只读不切换，不一致时报 unverified")
-	var projectSession sessionFlags
-	projectSession.bind(projects, "财务处综合信息查询")
 	commands.add(group, projects, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
-		input := projectSession.input(cmd)
+		input := browserInput(cmd)
 		input["command"], input["history"] = "projects", false
 		input["function"], input["year"] = function, year
 		return reimburseLookup(cmd, input)
@@ -86,13 +80,10 @@ func addFinanceReimburse(group *cobra.Command, commands *registry) {
 }
 
 func reimburseLookup(cmd *cobra.Command, input object) (result, error) {
-	reply, err := callBrowser(cmd.Context(), campusBrowser+readReimburse, input, reimburseTimeout)
+	reply, err := callBrowser(cmd.Context(), "reimburse", input, reimburseTimeout)
 	if err != nil {
 		return result{}, err
 	}
-	var newSpace bool
-	_ = json.Unmarshal(reply["new_space"], &newSpace)
-	delete(reply, "new_space")
 	if !slices.Contains(reimburseVerifiedStates, reply.state()) {
 		return reply.result("ok"), nil
 	}
@@ -102,10 +93,6 @@ func reimburseLookup(cmd *cobra.Command, input object) (result, error) {
 	}
 	if err := reimburseVerified(body); err != nil {
 		return result{}, err
-	}
-	// 只在核验通过且空间是本次新建时收掉；登录待办等状态要把空间留给用户。
-	if newSpace {
-		finishLookup(cmd.Context(), reply)
 	}
 	return reply.result("ok"), nil
 }

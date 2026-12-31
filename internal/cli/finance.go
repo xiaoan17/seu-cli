@@ -88,14 +88,12 @@ func addFinance(root *cobra.Command, commands *registry) {
 	dueDetail := false
 	bills.Flags().BoolVar(&dueDetail, "due-detail", false,
 		"额外按 sysId 查询 /query/userfee 应缴明细；该接口尚未实测")
-	var billSession sessionFlags
-	billSession.bind(bills, "财务处缴费查询")
 	commands.add(group, bills, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
 		today, err := financeToday()
 		if err != nil {
 			return result{}, err
 		}
-		input := billSession.input(cmd)
+		input := browserInput(cmd)
 		billQuery.fill(input)
 		input["command"], input["due_detail"], input["today"] = "bills", dueDetail, today
 		return financeLookup(cmd, input)
@@ -104,14 +102,12 @@ func addFinance(root *cobra.Command, commands *registry) {
 	invoices := &cobra.Command{Use: "invoices", Short: "查询财务处电子票据的开票状态与链接（只读，不下载）", Args: cobra.NoArgs}
 	invoiceQuery := financeQuery{page: 1, pageSize: 5}
 	invoiceQuery.bind(invoices)
-	var invoiceSession sessionFlags
-	invoiceSession.bind(invoices, "财务处票据查询")
 	commands.add(group, invoices, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
 		today, err := financeToday()
 		if err != nil {
 			return result{}, err
 		}
-		input := invoiceSession.input(cmd)
+		input := browserInput(cmd)
 		invoiceQuery.fill(input)
 		input["command"], input["due_detail"], input["today"] = "invoices", false, today
 		return financeLookup(cmd, input)
@@ -122,13 +118,10 @@ func addFinance(root *cobra.Command, commands *registry) {
 }
 
 func financeLookup(cmd *cobra.Command, input object) (result, error) {
-	reply, err := callBrowser(cmd.Context(), campusBrowser+readFinance, input, financeTimeout)
+	reply, err := callBrowser(cmd.Context(), "finance", input, financeTimeout)
 	if err != nil {
 		return result{}, err
 	}
-	var newSpace bool
-	_ = json.Unmarshal(reply["new_space"], &newSpace)
-	delete(reply, "new_space")
 	if !slices.Contains(financeVerifiedStates, reply.state()) {
 		return reply.result("ok"), nil
 	}
@@ -138,10 +131,6 @@ func financeLookup(cmd *cobra.Command, input object) (result, error) {
 	}
 	if err := financeVerified(body); err != nil {
 		return result{}, err
-	}
-	// 只在核验通过且空间是本次新建时收掉；登录待办等状态要把空间留给用户。
-	if newSpace {
-		finishLookup(cmd.Context(), reply)
 	}
 	return reply.result("ok"), nil
 }

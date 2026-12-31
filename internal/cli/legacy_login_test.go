@@ -11,12 +11,12 @@ import (
 	"github.com/spf13/cobra"
 )
 
-//go:embed browser/login.js
+//go:embed testdata/v013/login.js
 var loginBrowser string
 
 // 登录/会话/收尾脚本跟其它业务脚本一样拼在 campus.js 后面：登录判定（signOnView / atLogin）、
 // 单点登录时限、认证域名和任务空间状态机只有 campus.js 一份。
-var loginScript = campusBrowser + loginBrowser
+func loginScript() string { return campusBrowser + loginBrowser }
 
 const (
 	loginSpaceName        = "东南大学统一认证登录"
@@ -100,7 +100,7 @@ browser_timeout 表示超时。只有 ok 的退出码是 0。`,
 		} else {
 			input["action"] = "login"
 		}
-		reply, err := callBrowser(cmd.Context(), loginScript, input, timeout)
+		reply, err := callBrowser(cmd.Context(), loginScript(), input, timeout)
 		if err != nil {
 			return result{}, err
 		}
@@ -126,7 +126,7 @@ space_unavailable 表示指定的空间不存在；login_pending / space_user_ow
 		input := spaceInput(cmd, space)
 		input["action"] = "session"
 		input["name"] = loginSpaceName
-		reply, err := callBrowser(cmd.Context(), loginScript, input, sessionTimeout)
+		reply, err := callBrowser(cmd.Context(), loginScript(), input, sessionTimeout)
 		if err != nil {
 			return result{}, err
 		}
@@ -154,7 +154,7 @@ space_user_owned 表示空间归用户所有且没有加 --force；logout_error 
 		input["action"] = "logout"
 		input["force"] = force
 		input["name"] = loginSpaceName
-		reply, err := callBrowser(cmd.Context(), loginScript, input, logoutTimeout)
+		reply, err := callBrowser(cmd.Context(), loginScript(), input, logoutTimeout)
 		if err != nil {
 			return result{}, err
 		}
@@ -164,7 +164,7 @@ space_user_owned 表示空间归用户所有且没有加 --force；logout_error 
 
 // doctor 里的校园会话一栏：只读，不新建空间、不登录；结论缺失时如实给出状态，不影响诊断是否完成。
 func campusSession(ctx context.Context) object {
-	reply, err := callBrowser(ctx, loginScript, object{
+	reply, err := callBrowser(ctx, loginScript(), object{
 		"action": "session", "name": loginSpaceName, "space": nil,
 	}, doctorSessionTimeout)
 	if err != nil {

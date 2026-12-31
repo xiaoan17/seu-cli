@@ -25,11 +25,6 @@ var evaluationTicketMarkers = []string{"gid_=", "sec_version_", "serviceurl", "s
 // 只有这些状态才算「读到了并核验过结构」，其余一律按失败退出。
 var evaluationVerifiedStates = []string{"ok", "partial"}
 
-// 这些状态要把任务空间留给用户：登录待办、接管待确认、空间缺失。
-var evaluationKeepSpaceStates = []string{
-	"login_required", "login_pending", "resume_required", "evaluation_space_missing",
-}
-
 // 只读白名单：脚本里出现的接口只能在其中。
 var evaluationEndpoints = []string{
 	"/pjfwapp/sys/wspjyyapp/modules/xspj/cxxtcs.do",
@@ -58,22 +53,14 @@ func addEvaluation(root *cobra.Command, commands *registry) {
 		Short: "查询待评教与历史评教记录（只读）",
 		Args:  cobra.NoArgs,
 	}
-	var session sessionFlags
-	session.bind(cmd, "本科评教查询")
 	commands.add(root, cmd, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
-		input := session.input(cmd)
-		reply, err := callBrowser(cmd.Context(), campusBrowser+readEvaluation, input, evaluationTimeout)
+		input := browserInput(cmd)
+		reply, err := callBrowser(cmd.Context(), "evaluation", input, evaluationTimeout)
 		if err != nil {
 			return result{}, err
 		}
-		var newSpace bool
-		_ = json.Unmarshal(reply["new_space"], &newSpace)
-		delete(reply, "new_space")
 		// 票据保护优先于一切：回执里带授权地址或其参数时，不分状态一律按无法核验处理。
 		if !evaluationTicketFree(reply) {
-			if newSpace {
-				finishLookup(cmd.Context(), reply)
-			}
 			return result{body: object{
 				"state": "evaluation_unverified", "service": evaluationService,
 				"entry": evaluationEntry, "reason": "回执里出现了门户授权地址或其参数。",
@@ -81,23 +68,13 @@ func addEvaluation(root *cobra.Command, commands *registry) {
 		}
 		state := reply.state()
 		if !slices.Contains(evaluationVerifiedStates, state) {
-			// 登录待办等状态要把空间留给用户；其余失败状态收掉本次自己新建的空间。
-			if newSpace && !slices.Contains(evaluationKeepSpaceStates, state) {
-				finishLookup(cmd.Context(), reply)
-			}
 			return reply.result("ok"), nil
 		}
 		if err := evaluationVerified(reply, state); err != nil {
-			if newSpace {
-				finishLookup(cmd.Context(), reply)
-			}
 			return result{body: object{
 				"state": "evaluation_unverified", "service": evaluationService,
 				"entry": evaluationEntry, "reason": err.Error(),
 			}, code: 1}, nil
-		}
-		if newSpace {
-			finishLookup(cmd.Context(), reply)
 		}
 		return reply.result("ok"), nil
 	})

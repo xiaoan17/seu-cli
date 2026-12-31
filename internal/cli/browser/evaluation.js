@@ -12,7 +12,6 @@ const evaluationPortal = evaluationPortalOrigin + "/";
 let evaluationGrantWait = 25000;
 let evaluationGrantPoll = 500;
 let evaluationAppWait = 20000;
-const evaluationSpace = "东南大学本科评教查询";
 const evaluationService = "本科评教";
 const evaluationModulePath = "/pjfwapp/sys/wspjyyapp/modules/xspj";
 
@@ -78,7 +77,7 @@ function evaluationNotes() {
   ];
 }
 
-// 在页面上下文里把只读查询一次读完。函数体自包含（Ego page.evaluate 不传闭包）。
+// 在页面上下文里把只读查询一次读完。函数体自包含（page.evaluate 不传闭包）。
 async function evaluationCollect(options) {
   if (location.origin !== options.origin) {
     return { state: "origin_unverified", href_origin: location.origin };
@@ -242,7 +241,7 @@ async function evaluationCollect(options) {
   };
 }
 
-// 在门户应用中心里查「本科评教」的授权地址。函数体自包含（Ego page.evaluate 不传闭包）。
+// 在门户应用中心里查「本科评教」的授权地址。函数体自包含（page.evaluate 不传闭包）。
 // 只调门户自己的只读授权查询 shell.serviceShow；不点磁贴、不调门户的埋点与收藏接口。
 // 返回的授权地址只交给脚本自己用来打开页面，绝不写进回执。
 async function evaluationPortalGrant(options) {
@@ -359,13 +358,13 @@ async function evaluationAppSettle(page) {
 
 function evaluationHint(state) {
   if (state === "app_forbidden") {
-    return "应用对当前会话返回 403：会话里可能没有该应用的权限，或会话已过期；先运行 seu-cli login --auto 再试。";
+    return "应用对当前会话返回 403：会话里可能没有该应用的权限，或会话已过期；可由本人使用 seu-cli evaluation --interactive 检查认证。";
   }
   if (state === "no_current_term") {
     return "服务端没有给出当前评教学年学期，因此不查列表。";
   }
   if (state === "portal_frame_missing") {
-    return "门户应用中心里没找到含「本科评教」的同源 frame：门户可能没加载完，或会话已过期；先运行 seu-cli login --auto 再试。";
+    return "门户应用中心里没找到含「本科评教」的同源 frame：门户可能没加载完，或会话已过期；可由本人使用 seu-cli evaluation --interactive 检查认证。";
   }
   if (state === "service_not_found") {
     return "门户应用中心的数据里没有「本科评教」条目，取不到 serviceWid。";
@@ -385,27 +384,7 @@ function evaluationHint(state) {
   return null;
 }
 
-async function evaluationPage(task, newSpace) {
-  const tabs = await task.tabs();
-  const serviceTabs = tabs.filter(tab => {
-    try {
-      const url = new URL(tab.url);
-      return url.origin === evaluationOrigin || url.origin === evaluationPortalOrigin
-        || (url.protocol === "https:" && authHosts.includes(url.hostname));
-    } catch {
-      return false;
-    }
-  });
-  const blank = tabs.length === 1 && tabs[0].url === "about:blank";
-  const fresh = newSpace && tabs.length === 1 && (await task.pages()).length === 1;
-  let target = serviceTabs.length === 1 ? serviceTabs[0] : null;
-  if (!target && !serviceTabs.length && (blank || fresh)) target = tabs[0];
-  if (!target) {
-    return { state: "evaluation_tab_ambiguous", tabs: tabs.length, service_tabs: serviceTabs.length };
-  }
-  const page = target.label ? task.page(target.label) : await task.adopt(target.page);
-  return { state: "ok", page };
-}
+
 
 function evaluationFailureOf(key, node) {
   if (!node || node.state === "ok") return null;
@@ -419,45 +398,35 @@ function evaluationFailureOf(key, node) {
   };
 }
 
+// Native entry
 async function run() {
-  const lookup = await lookupTask(evaluationSpace, "evaluation_space_missing");
-  if (!lookup) return;
-  const { task, newSpace } = lookup;
   try {
-    const picked = await evaluationPage(task, newSpace);
-    if (picked.state !== "ok") {
-      emit({ ...picked, space: task.spaceId, new_space: newSpace });
-      return;
-    }
-    if (await open(picked.page, evaluationPortal)) {
-      await task.handOff();
+    if (await open(page, evaluationPortal)) {
       emit({
         state: "login_required", service: evaluationService, entry: evaluationEntry,
-        portal: evaluationPortal, space: task.spaceId, new_space: newSpace,
+        portal: evaluationPortal,
       });
       return;
     }
     // 入口只能走门户签发的授权地址；深链会被应用直接挡回 403。
-    const grant = await evaluationPortalEntry(picked.page);
+    const grant = await evaluationPortalEntry(page);
     if (grant.state !== "ok") {
       emit({
         ...evaluationGrantDetail(grant), service: evaluationService, entry: evaluationEntry,
         portal: evaluationPortal, hint: evaluationHint(grant.state),
-        space: task.spaceId, new_space: newSpace,
       });
       return;
     }
     const grantedUrl = grant.service_url;
-    if (await open(picked.page, grantedUrl)) {
-      await task.handOff();
+    if (await open(page, grantedUrl)) {
       emit({
         state: "login_required", service: evaluationService, entry: evaluationEntry,
-        portal: evaluationPortal, space: task.spaceId, new_space: newSpace,
+        portal: evaluationPortal,
       });
       return;
     }
-    await evaluationAppSettle(picked.page);
-    const collected = await picked.page.evaluate(evaluationCollect, {
+    await evaluationAppSettle(page);
+    const collected = await page.evaluate(evaluationCollect, {
       origin: evaluationOrigin,
       endpoints: evaluationEndpoints,
       allowed: evaluationAllowedPaths,
@@ -469,7 +438,6 @@ async function run() {
     if (!collected) {
       emit({
         state: "browser_error", entry: evaluationEntry,
-        space: task.spaceId, new_space: newSpace,
       });
       return;
     }
@@ -477,7 +445,6 @@ async function run() {
       emit({
         ...collected, service: evaluationService, entry: evaluationEntry,
         hint: evaluationHint(collected.state),
-        space: task.spaceId, new_space: newSpace,
       });
       return;
     }
@@ -494,7 +461,6 @@ async function run() {
     const truncated = [collected.pending, collected.history].some(
       node => node.state === "ok" && typeof node.total_size === "number" && node.total_size > node.rows.length);
     const state = evaluationWorst(failures.map(failure => failure.state)) ?? (truncated ? "partial" : "ok");
-    if (state === "login_required") await task.handOff();
     emit({
       state,
       service: evaluationService,
@@ -511,12 +477,10 @@ async function run() {
       truncated,
       pagination_semantics: "unverified",
       notes: evaluationNotes(),
-      space: task.spaceId,
-      new_space: newSpace,
     });
   } catch {
-    emit({ state: "browser_error", entry: evaluationEntry, space: task.spaceId, new_space: newSpace });
+    emit({ state: "browser_error", entry: evaluationEntry });
   }
 }
-try { await run(); }
-catch { emit({ state: "browser_error", space: input.space ?? null, new_space: false }); }
+
+await run();

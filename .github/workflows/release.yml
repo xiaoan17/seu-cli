@@ -40,7 +40,12 @@ jobs:
           fi
 
       - name: Verify packaging metadata and bin wrapper
-        run: node scripts/test-bin.mjs
+        run: |
+          go mod verify
+          go vet ./...
+          npm test
+          SEU_TEST_PROFILE=1 go test -run TestNamedProfile -count=1 ./native
+          SEU_TEST_WEBVIEW=1 go test -count=1 ./native
 
       - name: Build all platform binaries and npm packages
         run: npm run pack:release
@@ -49,6 +54,8 @@ jobs:
         run: |
           node bin/seu-cli.cjs --version
           node bin/seu-cli.cjs list >/dev/null
+          node scripts/check-native.mjs
+          (cd dist/release && shasum -a 256 -c SHA256SUMS)
 
       - name: Publish npm packages (platform sub-packages first, then main package)
         if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_npm

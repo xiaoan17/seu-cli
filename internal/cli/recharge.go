@@ -82,29 +82,20 @@ func addRecharge(root *cobra.Command, commands *registry) {
 	root.AddCommand(group)
 
 	status := &cobra.Command{Use: "status", Short: "只读探测充值页：余额、可用支付方式与单笔限额", Args: cobra.NoArgs}
-	var statusSession sessionFlags
-	statusSession.bind(status, "校园卡充值")
 	commands.add(group, status, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
-		input := statusSession.input(cmd)
+		input := browserInput(cmd)
 		input["command"] = "status"
-		reply, err := callBrowser(cmd.Context(), campusBrowser+openRecharge, input, rechargeTimeout)
+		reply, err := callBrowser(cmd.Context(), "recharge", input, rechargeTimeout)
 		if err != nil {
 			return result{}, err
 		}
 		reply = rechargeGuard(reply)
-		var newSpace bool
-		_ = json.Unmarshal(reply["new_space"], &newSpace)
-		delete(reply, "new_space")
-		if newSpace && reply.state() == "ok" {
-			finishLookup(cmd.Context(), reply)
-		}
 		return reply.result("ok"), nil
 	})
 
 	open := &cobra.Command{
 		Use: "open", Short: "打开充值页并预填金额与支付方式（不创建订单、不扣款）", Args: cobra.NoArgs,
 	}
-	var openSession sessionFlags
 	var method, amount string
 	open.Flags().StringVar(&method, "method", rechargeRecommendedMethod,
 		"预选支付方式："+strings.Join(rechargeMethods, "、"))
@@ -119,9 +110,8 @@ func addRecharge(root *cobra.Command, commands *registry) {
 		_, _, err := rechargeAmount(amount, "--amount", rechargeMaxAmount)
 		return err
 	}
-	openSession.bind(open, "校园卡充值")
 	commands.add(group, open, "browser_session", "open_form", func(cmd *cobra.Command, _ []string) (result, error) {
-		input := openSession.input(cmd)
+		input := browserInput(cmd)
 		input["command"], input["method"] = "open", method
 		if cmd.Flags().Changed("amount") {
 			value, _, err := rechargeAmount(amount, "--amount", rechargeMaxAmount)
@@ -130,18 +120,16 @@ func addRecharge(root *cobra.Command, commands *registry) {
 			}
 			input["amount"] = value
 		}
-		reply, err := callBrowser(cmd.Context(), campusBrowser+openRecharge, input, rechargeTimeout)
+		reply, err := callBrowser(cmd.Context(), "recharge", input, rechargeTimeout)
 		if err != nil {
 			return result{}, err
 		}
-		// 页面要留给本人接着用：这里不收空间，也不替本人点提交按钮。
 		return rechargeGuard(reply).result("page_ready"), nil
 	})
 
 	alert := &cobra.Command{
 		Use: "alert", Short: "检查校园卡余额是否低于阈值（给定时提醒用，只读）", Args: cobra.NoArgs,
 	}
-	var alertSession sessionFlags
 	var threshold string
 	alert.Flags().StringVar(&threshold, "threshold", "", "余额阈值（元），低于它时返回 below_threshold")
 	_ = alert.MarkFlagRequired("threshold")
@@ -149,21 +137,17 @@ func addRecharge(root *cobra.Command, commands *registry) {
 		_, _, err := rechargeAmount(threshold, "--threshold", 0)
 		return err
 	}
-	alertSession.bind(alert, "余额查询")
 	commands.add(group, alert, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
 		limit, value, err := rechargeAmount(threshold, "--threshold", 0)
 		if err != nil {
 			return result{}, err
 		}
-		input := alertSession.input(cmd)
+		input := browserInput(cmd)
 		input["account"], input["command"] = "card", "alert"
-		reply, err := callBrowser(cmd.Context(), campusBrowser+readBalances, input, 90*time.Second)
+		reply, err := callBrowser(cmd.Context(), "balances", input, 90*time.Second)
 		if err != nil {
 			return result{}, err
 		}
-		var newSpace bool
-		_ = json.Unmarshal(reply["new_space"], &newSpace)
-		delete(reply, "new_space")
 		var payload struct {
 			Accounts struct {
 				Card struct {
@@ -184,13 +168,7 @@ func addRecharge(root *cobra.Command, commands *registry) {
 		card := payload.Accounts.Card
 		balance, parseErr := strconv.ParseFloat(card.Amount, 64)
 		if reply.state() != "ok" || card.State != "ok" || parseErr != nil {
-			if newSpace && reply.state() != "login_required" && card.State != "login_required" {
-				finishLookup(cmd.Context(), reply)
-			}
 			return reply.result("ok"), nil
-		}
-		if newSpace {
-			finishLookup(cmd.Context(), reply)
 		}
 		below := balance < value
 		state := "ok"

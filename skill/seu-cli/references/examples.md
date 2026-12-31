@@ -29,7 +29,7 @@
 
 ## 常见后续动作
 
-- 任何命令返回 `login_required`：让用户登录，然后原命令加 `--space <space> --resume` 重跑。
+- `login_required` 时按 `login.md` 选择对应的认证入口。
 - 结果带 `truncated` 或 `pagination_semantics`：说明只拿到一部分，问用户要不要翻页（`--page` / `--limit` / `--offset`）。
 - 结果带 `notes`、`missing_fields`、`amount_unit: unverified`：转述时保留「未实测」的口径。
 - 用户想导出日历或表格：本 CLI 不提供导出，用返回的 JSON 自行拼装并说明是自行生成的。

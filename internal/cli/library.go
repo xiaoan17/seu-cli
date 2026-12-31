@@ -128,22 +128,17 @@ func addLibrary(root *cobra.Command, commands *registry) {
 
 func addLibraryLoans(group *cobra.Command, commands *registry) {
 	cmd := &cobra.Command{Use: "loans", Short: "查询本人的当前借阅", Args: cobra.NoArgs}
-	var session sessionFlags
-	session.bind(cmd, "图书馆借阅查询")
 	commands.add(group, cmd, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
-		input := session.input(cmd)
+		input := browserInput(cmd)
 		input["kind"], input["url"] = "loans", libraryLoansPortal
-		reply, err := callBrowser(cmd.Context(), campusBrowser+readLibrary, input, 120*time.Second)
+		reply, err := callBrowser(cmd.Context(), "library", input, 120*time.Second)
 		if err != nil {
 			return result{}, err
 		}
 		state := reply.state()
 		if !slices.Contains([]string{"ok", "empty", "table_unverified", "rows_unverified"}, state) {
-			// 登录、路由、标签页等状态原样回传；待登录的空间必须留给用户。
-			delete(reply, "new_space")
 			return reply.result("ok", "empty"), nil
 		}
-		libraryFinish(cmd, reply)
 		var report object
 		switch state {
 		case "ok":
@@ -204,14 +199,12 @@ func addLibraryRooms(group *cobra.Command, commands *registry) {
 		_, err := libraryDate(wantedDate)
 		return err
 	}
-	var session sessionFlags
-	session.bind(cmd, "图书馆研修间查询")
 	commands.add(group, cmd, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
 		wanted, err := libraryCampus(campus)
 		if err != nil {
 			return result{}, err
 		}
-		input := session.input(cmd)
+		input := browserInput(cmd)
 		input["kind"], input["url"], input["campus"] = "rooms", libraryRoomsPortal, wanted
 		wantedArea, wantedDate := strings.TrimSpace(area), strings.TrimSpace(date)
 		occupancy := wantedArea != "" && wantedDate != ""
@@ -224,15 +217,13 @@ func addLibraryRooms(group *cobra.Command, commands *registry) {
 			}
 			input["area"], input["date"] = wantedArea, wantedDate
 		}
-		reply, err := callBrowser(cmd.Context(), campusBrowser+readLibrary, input, 120*time.Second)
+		reply, err := callBrowser(cmd.Context(), "library", input, 120*time.Second)
 		if err != nil {
 			return result{}, err
 		}
 		if reply.state() != "ok" {
-			delete(reply, "new_space")
 			return reply.result("ok"), nil
 		}
-		libraryFinish(cmd, reply)
 		var selected string
 		if err := json.Unmarshal(reply["campus"], &selected); err != nil || selected != wanted {
 			return unverifiedLibraryRooms(wanted, "页面校区与查询条件不一致。"), nil
@@ -426,14 +417,4 @@ func libraryRoomsOccupancy(campus, area, date string, reply browserReply) (resul
 		"count":  len(rows), "rooms": rows,
 	}
 	return result{body: report}, nil
-}
-
-// libraryFinish 只收掉本次自己新建的任务空间；用户空间和待登录的空间一律不动。
-func libraryFinish(cmd *cobra.Command, reply browserReply) {
-	var newSpace bool
-	_ = json.Unmarshal(reply["new_space"], &newSpace)
-	delete(reply, "new_space")
-	if newSpace {
-		finishLookup(cmd.Context(), reply)
-	}
 }

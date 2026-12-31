@@ -30,9 +30,18 @@
 
 ## 安装与快速开始
 
+当前分支是 1.0.0-dev。以下原生登录参数适用于本地构建，已发布的旧版不具备这些选项。可在仓库根目录用 Go 1.27.3 或更高版本构建。
+
+```bash
+mkdir -p build
+CGO_ENABLED=0 go build -o build/seu-cli-v1 ./cmd/seu-cli
+./build/seu-cli-v1 doctor
+./build/seu-cli-v1 schema
+```
+
 ### npm 全局安装（macOS / Linux / Windows）
 
-需要 **Node.js 18+**，支持 **macOS / Linux / Windows（arm64 与 x64）**。安装主包时会通过 `optionalDependencies` 自动按平台拉取对应原生二进制（约 11 MB）；macOS 额外附带 `seu-campus` 实时工作台辅助程序。
+需要 **Node.js 18+**，支持 **macOS / Linux / Windows（arm64 与 x64）**。安装主包时会通过 `optionalDependencies` 自动按平台拉取对应原生二进制；macOS 额外附带 `seu-campus` 实时工作台辅助程序。
 
 ```bash
 npm install -g @anbc_17/seu-cli
@@ -47,20 +56,20 @@ npm install -g @anbc_17/seu-cli
 > ```
 
 ```bash
-seu-cli doctor                               # 检查本机依赖与校园登录态
+seu-cli doctor                               # 检测原生 WebView 运行时
 seu-cli list                                 # 查看已接入的 20 项服务
 seu-cli spending --days 7                    # 查近 7 天校园卡消费与商户汇总
 seu-cli classrooms --campus 九龙湖 --building 教一  # 简称查当日空闲教室
 seu-cli notices digest --category 讲座        # 聚合全校公开讲座通知（免登录）
 ```
 
-网页类业务基于 [Ego Lite](https://lite.ego.app/download) 的 `ego-browser` 复用统一认证会话；需要登录时执行 `seu-cli login`（支持 macOS 钥匙串 `--auto` 自动登录），或按返回的 `space` 编号登录后加 `--space <id> --resume` 继续。
+网页业务使用 MyGO 和系统 WebView。校园网自助用 `seu-cli login`，教务用 `seu-cli login --service ehall`。门户、校园卡、财务等命令可按 `schema` 提示加 `--interactive`，由本人完成认证。日常直接运行查询，无需先执行 `login`。普通会话不再按本地 24 小时强制失效，学校仍可要求重新认证。主动登录优先尝试后台单点登录，停在认证页时才显示窗口。详见[登录与会话](docs/reference.md#原生登录与会话)。
 
 ---
 
 ### 独立单文件（无 Node.js 环境）
 
-从源码构建 Linux 单文件需要 Go 1.23+、Node.js 18+ 和 `sha256sum`，也可直接运行 `npm run pack:release`（macOS 上）一次性产出全平台独立单文件与 `SHA256SUMS` 到 `dist/release/`：
+从源码构建 Linux 单文件需要 Go 1.27.3+、Node.js 18+ 和 `sha256sum`，也可直接运行 `npm run pack:release`（macOS 上）一次性产出全平台独立单文件与 `SHA256SUMS` 到 `dist/release/`：
 
 ```bash
 sh scripts/build-linux.sh
@@ -69,9 +78,11 @@ install -Dm755 dist/seu-cli-linux-amd64 "$HOME/.local/bin/seu-cli"
 "$HOME/.local/bin/seu-cli" doctor
 ```
 
-Linux 与 Windows 上的 `schema`、静态 `list`、`catalog`、`doctor`、`notices` 和 `repair draft` 均可在无桌面环境运行，无需 Node.js、Swift 或浏览器。`list --live`（`seu-campus`）与 `login --auto`（钥匙串自动登录）目前仅支持 macOS；网页类查询通过 `ego-browser` 运行，亦可用 `SEU_CLI_BROWSER` 指定可执行文件路径。
+直接运行单文件无需 Node.js。`schema`、静态 `list`、`catalog`、`notices` 和 `repair draft` 可在无桌面环境运行。网页业务使用 macOS WKWebView、Windows WebView2 或 Linux WebKitGTK。实时工作台 `list --live` 仍依赖 macOS 辅助程序。详见 [Linux 网页业务指南](docs/linux-browser.md)。
 
-Linux 无桌面环境安装 Chromium、`ego-browser` 兼容 host、SSH 登录转发和校园认证步骤见 [Linux 网页业务指南](docs/linux-browser.md)。
+macOS 上，日常查询、`session` 和 `login --silent` 会在读取 CLI 业务会话密钥时禁止钥匙串弹窗。若系统要求授权，命令会返回 `keychain_authorization_required`。此时先核对程序来源和路径，再用同一份程序执行相应的 `login`，只在 macOS 系统对话框里授权。临时签名的开发版重新构建后可能再次要求授权。拒绝读取会保留已有的加密会话，无需清除设备或重置校园密码。
+
+默认 `doctor` 不访问凭据库。可选的 `doctor --probe` 会在隔离窗口渲染离线页，并使用独立的随机测试条目验证系统凭据库的写入、读取和删除。系统可能弹出授权提示。诊断不会访问校园站点。
 
 ## 核心能力板块
 
@@ -97,7 +108,7 @@ Linux 无桌面环境安装 Chromium、`ego-browser` 兼容 host、SSH 登录转
 
 1. 确认系统是 macOS / Linux / Windows 且 Node.js >= 18，未安装时运行 npm install -g @anbc_17/seu-cli。
 2. 先运行 seu-cli doctor 和 seu-cli list，调用具体命令前用 seu-cli schema <命令> 确认参数与影响。
-3. 若业务命令返回 login_required，停下让我完成校园登录，随后带 --space <space> --resume 继续。
+3. 若查询需要登录，根据 schema 使用对应的 login 或 --interactive，让我在本机窗口完成认证。
 4. 仅依据命令返回的 JSON 汇报结论或具体阻塞状态；充值与报修仅预填，提交交由我本人完成。
 
 我的任务是查最近 7 天的校园卡消费，告诉我总额和消费金额最高的三个商户。
@@ -110,7 +121,7 @@ Linux 无桌面环境安装 Chromium、`ego-browser` 兼容 host、SSH 登录转
 - **只读优先，绝不越权**：所有查询不点提交、不改筛选；充值（`recharge open`）与报修（`repair prepare`）仅做到预填，最终扣款与提交强制交回本人。
 - **隐私与票据硬守卫**：自动剥离借用人、手机号、邮箱、事由等无关字段；认证票据与支付跳转链一旦泄漏进回执，Go 侧直接判 `*_unverified` 拦截。
 - **绝不把报错当「无数据」**：仅服务端明确声明为空才返回空；遇到页面变动、分页异常或停在 VPN 网关（`vpn_gateway` / `campus_only`）均输出可定位诊断码。
-- **凭据按用途保护**：统一认证自动登录只使用 macOS 钥匙串。校园网后台重连凭据仅在用户明确选择保存后持久化，Linux/macOS 使用仅当前用户可读写的文件，Windows 使用当前用户 DPAPI；口令不会进入 stdout 或日志。
+- **凭据按用途保护**：校园网自助和教务会话由本机凭据库保护密钥并加密存储。专用 WebView 可单独保留站点登录状态，使用 logout --forget-device 清理。校园网后台重连凭据仅在用户明确选择保存后持久化，Linux/macOS 使用仅当前用户可读写的文件，Windows 使用当前用户 DPAPI；口令不会进入 stdout 或日志。
 
 ---
 
@@ -133,7 +144,7 @@ Linux 无桌面环境安装 Chromium、`ego-browser` 兼容 host、SSH 登录转
 
 ## 更多文档与参考
 
-- [完整命令参数、状态码与本地构建手册](docs/reference.md) — 所有命令详细字段、边界说明、任务空间状态机与构建方式
+- [完整命令参数、状态码与本地构建手册](docs/reference.md) — 所有命令详细字段、边界说明、原生登录与会话与构建方式
 - [Agent Skill 规范包](skill/seu-cli/SKILL.md) — 面向 AI Agent 的命令速查、状态码处理与隐私守则
 - [校园业务系统探索记录](docs/exploration/README.md) — 工作台覆盖清单与已核验系统入口
 - [GitHub Releases](https://github.com/xiaoan17/seu-cli/releases) · [npm `@anbc_17/seu-cli`](https://www.npmjs.com/package/@anbc_17/seu-cli)

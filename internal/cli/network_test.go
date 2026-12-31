@@ -101,7 +101,7 @@ func networkScript(t *testing.T, scenario string) object {
 		t.Skip("node is needed to run the embedded browser script")
 	}
 	cmd := exec.Command(node, "--input-type=module")
-	cmd.Stdin = strings.NewReader(networkFixture + readNetwork + "\n" + scenario)
+	cmd.Stdin = strings.NewReader(networkFixture + readNetwork() + "\n" + scenario)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("browser script: %v\n%s", err, output)

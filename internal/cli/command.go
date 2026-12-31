@@ -64,9 +64,7 @@ func (commands *registry) add(parent, cmd *cobra.Command, auth, effect string, o
 	*commands = append(*commands, commandSpec{cmd, auth, effect, args})
 }
 
-// Run gives usage errors and business errors distinct exit codes.
-func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	cmd := newRoot()
+func execute(ctx context.Context, cmd *cobra.Command, args []string, stdout, stderr io.Writer) int {
 	cmd.SetArgs(args)
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
@@ -81,11 +79,11 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func newRoot() *cobra.Command {
+func baseRoot(version string, commands *registry) *cobra.Command {
 	root := &cobra.Command{
 		Use:           "seu-cli",
 		Short:         "东南大学校园服务 CLI",
-		Version:       Version,
+		Version:       version,
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		Args:          cobra.NoArgs,
@@ -93,7 +91,6 @@ func newRoot() *cobra.Command {
 	}
 	root.CompletionOptions.DisableDefaultCmd = true
 	root.SetVersionTemplate("{{.Name}} {{.Version}}\n")
-	var commands registry
 	commands.add(root, &cobra.Command{
 		Use: "schema [command ...]", Short: "查看命令的参数、登录要求和操作影响",
 	}, "none", "read", func(cmd *cobra.Command, args []string) (result, error) {
@@ -103,28 +100,6 @@ func newRoot() *cobra.Command {
 		return commands.describe(args), nil
 	}, positional("command", "命令路径，例如 repair prepare", "*", []string{}))
 
-	addDoctor(root, &commands)
-	addLogin(root, &commands)
-	addSession(root, &commands)
-	addLogout(root, &commands)
-	addServices(root, &commands)
-	addCatalog(root, &commands)
-	addPortal(root, &commands)
-	addAcademic(root, &commands)
-	addLibrary(root, &commands)
-	addSpending(root, &commands)
-	addBalance(root, &commands)
-	addRecharge(root, &commands)
-	addNetwork(root, &commands)
-	addRepair(root, &commands)
-	addCampusInfo(root, &commands)
-	addFinance(root, &commands)
-	addGrades(root, &commands)
-	addClassrooms(root, &commands)
-	addSports(root, &commands)
-	addActivities(root, &commands)
-	addEvaluation(root, &commands)
-	addNotices(root, &commands)
 	return root
 }
 

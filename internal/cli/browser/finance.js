@@ -5,7 +5,6 @@
 const financeOrigin = "https://caiwuchu.seu.edu.cn";
 const financeEntry = financeOrigin + "/";
 const financeBasePath = "/payment";
-const financeSpace = "东南大学财务处缴费查询";
 const financeStoreKey = "user-store";
 const financeTokenField = "token";
 // 平台暂停服务的标记；触发条件未实测，这里只做文本标记识别。
@@ -25,7 +24,7 @@ const financeEndpoints = Object.freeze({
 });
 const financeAllowedPaths = Object.freeze(Object.values(financeEndpoints));
 
-// 各接口的行字段。measured=true 的是探针在已登录空间里实测读到的字段；
+// 各接口的行字段。measured=true 的是探针在已登录页面里实测读到的字段；
 // measured=false 的只有页面可见字段，尚未实测，缺字段不算结构错误。
 const financeFields = Object.freeze({
   sysId: ["sysId", "sysName", "count", "payamt"],
@@ -75,7 +74,7 @@ function financeNotes(command) {
 }
 
 // 读页面里的 token 状态；只回状态与 store 的键名，绝不回 token 本身。
-// 函数体自包含（Ego page.evaluate 不传闭包）。
+// 函数体自包含（page.evaluate 不传闭包）。
 function financeTokenView({ origin, storeKey, tokenField }) {
   if (location.origin !== origin) return { origin_ok: false, href_origin: location.origin };
   let raw = null;
@@ -95,7 +94,7 @@ function financeTokenView({ origin, storeKey, tokenField }) {
 }
 
 // 页面文本里有没有暂停服务标记；只回布尔值，不回任何文本。
-// 函数体自包含（Ego page.evaluate 不传闭包）。
+// 函数体自包含（page.evaluate 不传闭包）。
 function financeSuspendView({ origin, marker }) {
   if (location.origin !== origin) return { origin_ok: false };
   let text = "";
@@ -104,7 +103,7 @@ function financeSuspendView({ origin, marker }) {
 }
 
 // 发一次白名单请求。token 在页面里读，不出页面；路径不在白名单里直接拒绝。
-// 函数体自包含（Ego page.evaluate 不传闭包）。
+// 函数体自包含（page.evaluate 不传闭包）。
 async function financeCall({ origin, basePath, path, allowed, body, storeKey, tokenField }) {
   if (location.origin !== origin) return { state: "origin_unverified", href_origin: location.origin };
   if (!Array.isArray(allowed) || !allowed.includes(path)) return { state: "endpoint_not_allowed", path };
@@ -121,6 +120,7 @@ async function financeCall({ origin, basePath, path, allowed, body, storeKey, to
   try {
     response = await fetch(basePath + path, {
       method: "POST",
+      redirect: "error",
       credentials: "include",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
       body: JSON.stringify(body ?? {}),
@@ -331,26 +331,7 @@ async function financeReady(page, timeout = 20000) {
   return { state: "unverified", reason: "token_not_seen", origin: last?.href_origin ?? null };
 }
 
-async function financePage(task, newSpace) {
-  const tabs = await task.tabs();
-  const serviceTabs = tabs.filter(tab => {
-    try {
-      const url = new URL(tab.url);
-      return url.origin === financeOrigin || (url.protocol === "https:" && authHosts.includes(url.hostname));
-    } catch {
-      return false;
-    }
-  });
-  const blank = tabs.length === 1 && tabs[0].url === "about:blank";
-  const fresh = newSpace && tabs.length === 1 && (await task.pages()).length === 1;
-  let target = serviceTabs.length === 1 ? serviceTabs[0] : null;
-  if (!target && !serviceTabs.length && (blank || fresh)) target = tabs[0];
-  if (!target) {
-    return { state: "finance_tab_ambiguous", tabs: tabs.length, service_tabs: serviceTabs.length };
-  }
-  const page = target.label ? task.page(target.label) : await task.adopt(target.page);
-  return { state: "ok", page };
-}
+
 
 async function financePaidRecords(page, items, sent, options) {
   if (items.state !== "ok") {
@@ -554,34 +535,25 @@ async function financeInvoices(page, options) {
   };
 }
 
+// Native entry
 async function run() {
   const command = input.command === "bills" || input.command === "invoices" ? input.command : null;
   if (!command) {
-    emit({ state: "unknown_command", space: input.space ?? null, new_space: false });
+    emit({ state: "unknown_command" });
     return;
   }
-  const lookup = await lookupTask(financeSpace, "finance_space_missing");
-  if (!lookup) return;
-  const { task, newSpace } = lookup;
   try {
-    const picked = await financePage(task, newSpace);
-    if (picked.state !== "ok") {
-      emit({ command, ...picked, space: task.spaceId, new_space: newSpace });
-      return;
-    }
-    const ready = await financeReady(picked.page);
+    const ready = await financeReady(page);
     if (ready.state !== "ok") {
-      if (ready.state === "login_required") await task.handOff();
-      emit({ command, entry: financeEntry, ...ready, space: task.spaceId, new_space: newSpace });
+      emit({ command, entry: financeEntry, ...ready });
       return;
     }
-    const suspend = await picked.page.evaluate(financeSuspendView, {
+    const suspend = await page.evaluate(financeSuspendView, {
       origin: financeOrigin, marker: financeSuspendMarker,
     }).catch(() => null);
     if (suspend?.origin_ok && suspend.suspended) {
       emit({
         command, entry: financeEntry, state: "service_suspended", basis: "page_marker",
-        space: task.spaceId, new_space: newSpace,
       });
       return;
     }
@@ -595,20 +567,17 @@ async function run() {
       dueDetail: input.due_detail === true,
     };
     const outcome = command === "bills"
-      ? await financeBills(picked.page, options)
-      : await financeInvoices(picked.page, options);
-    if (outcome.state === "login_required") await task.handOff();
+      ? await financeBills(page, options)
+      : await financeInvoices(page, options);
     emit({
       command,
       entry: financeEntry,
       token: { store: ready.view.store, source: financeStoreKey + "." + financeTokenField },
       ...outcome,
-      space: task.spaceId,
-      new_space: newSpace,
     });
   } catch {
-    emit({ state: "browser_error", command, space: task.spaceId, new_space: newSpace });
+    emit({ state: "browser_error", command });
   }
 }
-try { await run(); }
-catch { emit({ state: "browser_error", space: input.space ?? null, new_space: false }); }
+
+await run();

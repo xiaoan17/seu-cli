@@ -1,0 +1,104 @@
+package native
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"runtime"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo"
+)
+
+// Use a separate random session, never the real login profile. A persistent
+// test cookie on a reserved domain represents a site remembering the device.
+func TestNamedProfile(t *testing.T) {
+	if os.Getenv("SEU_TEST_PROFILE") != "1" || runtime.GOOS != "darwin" {
+		t.Skip("opt-in macOS profile test")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := fmt.Sprintf("seu-cli-test-%d", time.Now().UnixNano())
+	for _, step := range []string{"write", "temporary", "read", "clear", "absent"} {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		cmd := exec.CommandContext(ctx, exe)
+		cmd.Env = append(os.Environ(), "SEU_TEST_PROFILE_ID="+profile, "SEU_TEST_PROFILE_STEP="+step)
+		err := cmd.Run()
+		cancel()
+		if err != nil {
+			t.Errorf("profile subprocess %s failed: %v", step, err)
+		} else {
+			t.Log("verified", step)
+		}
+	}
+}
+
+func testProfileStep(name, step string) int {
+	if len(name) < 20 || name[:13] != "seu-cli-test-" {
+		return 2
+	}
+	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
+	done := make(chan bool, 1)
+	mygo.App.WhenReady(func() {
+		go func() {
+			defer mygo.App.Quit()
+			profile := loginProfile(name)
+			if step == "clear" {
+				r := pageLoader(nil).visit(context.Background(), "forget", nil, profile)
+				done <- r.body["profile_cleared"] == true
+				return
+			}
+			if step == "temporary" {
+				profile = ""
+			}
+			s := profile.session()
+			c := mygo.Cookie{Name: "sample", Value: "fixture", Domain: "offline.invalid", Path: "/", Secure: true, HTTPOnly: true, SameSite: mygo.CookieSameSiteLax, Expires: time.Now().Add(10 * time.Minute)}
+			switch step {
+			case "write":
+				done <- s.Cookies.Set(c) == nil && profileStorage(s, step)
+			case "temporary", "read", "absent":
+				list, err := s.Cookies.List(mygo.CookieFilter{URL: "https://offline.invalid/"})
+				done <- err == nil && profileStorage(s, step) && ((step != "read" && len(list) == 0) || (step == "read" && len(list) == 1 && list[0].Value == c.Value))
+			}
+		}()
+	})
+	if mygo.App.Run() != nil || len(done) != 1 || !<-done {
+		return 1
+	}
+	return 0
+}
+
+// Token-based services use origin-local storage in the persistent WebView.
+// Check that this data follows the same isolation and reset rules as cookies.
+func profileStorage(s *mygo.Session, step string) bool {
+	w := mygo.NewWindow(mygo.WindowOptions{Hidden: true, Page: mygo.PageOptions{Session: s, Untrusted: true, DevTools: mygo.DevToolsDisabled}})
+	p := w.Page()
+	ready := make(chan struct{}, 1)
+	p.OnDidFinishLoad(func() {
+		select {
+		case ready <- struct{}{}:
+		default:
+		}
+	})
+	p.LoadHTML("<!doctype html><title>fixture</title>", "https://offline.invalid/")
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	select {
+	case <-ready:
+	case <-ctx.Done():
+		return false
+	}
+	js := `localStorage.getItem('sample') === null`
+	switch step {
+	case "write":
+		js = `(() => {localStorage.setItem('sample', 'fixture'); return localStorage.getItem('sample') === 'fixture'})()`
+	case "read":
+		js = `localStorage.getItem('sample') === 'fixture'`
+	}
+	ok, err := p.EvalContext(ctx, js)
+	return err == nil && ok == true
+}

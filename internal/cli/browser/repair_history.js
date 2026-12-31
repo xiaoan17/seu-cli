@@ -1,5 +1,4 @@
 
-const historySpace = "东南大学报修记录";
 const historyOrigin = "https://jsjb.seu.edu.cn";
 const historyAuthOrigin = "https://auth.seu.edu.cn";
 const historyHomePath = "/h5/";
@@ -42,7 +41,7 @@ function historyTabs(wanted) {
 }
 
 // 只认：同源 + 该列表路径 + 该状态查询条件 + 成功 HTTP 的 resource timing。
-// 函数体自包含（Ego page.evaluate 不传闭包）。
+// 函数体自包含（page.evaluate 不传闭包）。
 function historyView({ origin, recordPath, wanted, baseline, listPath, params }) {
   if (location.origin !== origin) return { state: "origin_unverified", path: location.pathname };
   if (location.pathname !== recordPath) return { state: "route_unverified", path: location.pathname };
@@ -163,7 +162,7 @@ async function readHistory(page, wanted, timeout = 12000, fresh = false) {
   let current = await route();
   if (await atAuth(current)) return { state: "login_required" };
   if (current.origin !== historyOrigin) return { state: "origin_unverified", path: current.path };
-  // 同一个 space 可能已经翻过页：停在报修记录页时 DOM 里的首屏不可信，
+  // 同一页面可能已经翻过页：停在报修记录页时 DOM 里的首屏不可信，
   // 必须回到首页再进我的报修。只在明确的报修记录页这么做，不碰任何无关页面。
   if (fresh && current.path === historyRecordPath) {
     await open(page, input.url);
@@ -392,39 +391,11 @@ async function readDetail(page, wanted, code, pageNum, timeout = 12000) {
   return { state: "ok", status: wanted, page: pageNum, code, fields: view.fields, progress: view.progress };
 }
 
-async function run() {
-  const lookup = await lookupTask(historySpace, "history_space_missing");
-  if (!lookup) return;
-  const { task, newSpace } = lookup;
-  try {
-    const tabs = await task.tabs();
-    const serviceTabs = tabs.filter(tab => {
-      try {
-        return [historyOrigin, historyAuthOrigin].includes(new URL(tab.url).origin);
-      } catch {
-        return false;
-      }
-    });
-    const blank = tabs.length === 1 && tabs[0].url === "about:blank";
-    // 新建空间的唯一初始标签是 chrome:，只在页面数也恰为 1 时接受。
-    const fresh = newSpace && tabs.length === 1 && (await task.pages()).length === 1;
-    let target = serviceTabs.length === 1 ? serviceTabs[0] : null;
-    if (!target && !serviceTabs.length && (blank || fresh)) target = tabs[0];
-    if (!target) {
-      emit({ state: "history_tab_ambiguous", space: task.spaceId });
-      return;
-    }
-    const page = target.label ? task.page(target.label) : await task.adopt(target.page);
-    if (!serviceTabs.length) await open(page, input.url);
-    const pageNum = Number.isInteger(input.page) && input.page > 0 ? input.page : 1;
-    const outcome = input.code
-      ? await readDetail(page, input.status, input.code, pageNum)
-      : await readHistoryPage(page, input.status, pageNum);
-    if (outcome.state === "login_required") await task.handOff();
-    emit({ ...outcome, space: task.spaceId });
-  } catch {
-    emit({ state: "browser_error", space: task.spaceId });
-  }
+// Native entry
+if (await open(page, input.url)) {
+  emit({state:"login_required"});
+  return;
 }
-try { await run(); }
-catch { emit({ state: "browser_error", space: input.space }); }
+const pageNum = input.page ?? 1;
+emit(input.code ? await readDetail(page, input.status, input.code, pageNum)
+  : await readHistoryPage(page, input.status, pageNum));

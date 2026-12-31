@@ -14,7 +14,6 @@ const sportsEntry = sportsOrigin + "/yy-sys/pc/home";
 const sportsRoutePrefix = "/yy-sys/pc";
 const sportsEndpoint = "/bus/graphql/apps_yy_sys";
 const sportsStorePrefix = "oidc.user:";
-const sportsSpace = "东南大学体育场馆预约";
 const sportsService = "体育场馆预约";
 const sportsClock = /^([01]\d|2[0-3]):[0-5]\d$/;
 // 页面「已预约」页签自己发的 audit_status 筛选；「待办预约」页签发的是 ["1","9"]。
@@ -118,7 +117,7 @@ function sportsText(value) {
   return typeof value === "string" && value.trim() !== "";
 }
 
-// 发一次页面自己的 GraphQL 查询。函数体自包含（Ego page.evaluate 不传闭包）。
+// 发一次页面自己的 GraphQL 查询。函数体自包含（page.evaluate 不传闭包）。
 // 只回状态、HTTP 码、errors 的脱敏文本与 data；access_token 与 account 都不出页面。
 async function sportsCall({ origin, routePrefix, endpoint, storePrefix, operationName, query, variables, accountPaths }) {
   if (location.origin !== origin) return { state: "origin_unverified", href_origin: location.origin };
@@ -161,6 +160,7 @@ async function sportsCall({ origin, routePrefix, endpoint, storePrefix, operatio
   try {
     response = await fetch(endpoint, {
       method: "POST",
+      redirect: "error",
       credentials: "include",
       headers: {
         "Content-Type": "application/json",
@@ -361,7 +361,7 @@ async function querySports(page, args) {
     reply = await page.evaluate(sportsCall, args);
   }
   // 第一次进这个站点时，页面已经回到业务路径，但登录回调还没把会话写进 localStorage：
-  // 实测新空间的第一次查询报 store_missing，紧接着再跑一次就正常。等它写好再问一次，等不到才照原样报。
+  // 实测首次查询报 store_missing，紧接着再跑一次就正常。等它写好再问一次，等不到才照原样报。
   if (reply?.state === "session_unverified" && reply.reason === "store_missing") {
     try {
       await page.waitForFunction(sportsStoreReady, args, { timeout: 12000 });
@@ -484,37 +484,5 @@ async function readSports(page, request) {
   return report;
 }
 
-async function run() {
-  const lookup = await lookupTask(sportsSpace, "sports_space_missing");
-  if (!lookup) return;
-  const { task, newSpace } = lookup;
-  try {
-    const pages = await task.pages();
-    const page = pages[0] ?? await task.adopt((await task.tabs())[0].page);
-    const request = {
-      scope: input.scope ?? null,
-      resource: input.resource ?? null,
-      date: input.date ?? null,
-      limit: typeof input.limit === "number" ? input.limit : null,
-      offset: typeof input.offset === "number" ? input.offset : null,
-    };
-    if (request.scope !== "appointments" && request.scope !== "resources" && request.scope !== "slots") {
-      emit({ state: "scope_unverified", space: task.spaceId, new_space: newSpace });
-      return;
-    }
-    if (request.scope === "slots" && (!request.resource || !request.date)) {
-      emit({ state: "request_unverified", space: task.spaceId, new_space: newSpace });
-      return;
-    }
-    if (request.scope === "appointments" && (request.limit === null || request.offset === null)) {
-      emit({ state: "request_unverified", space: task.spaceId, new_space: newSpace });
-      return;
-    }
-    const outcome = await readSports(page, request);
-    emit({ ...outcome, space: task.spaceId, new_space: newSpace });
-  } catch {
-    emit({ state: "browser_error", space: task.spaceId, new_space: newSpace });
-  }
-}
-try { await run(); }
-catch { emit({ state: "browser_error", space: input.space ?? null, new_space: false }); }
+// Native entry
+emit(await readSports(page, input));

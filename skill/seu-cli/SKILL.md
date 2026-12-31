@@ -13,7 +13,7 @@ description: "用本机 seu-cli 只读查询东南大学校园服务：校园卡
 
 - 命令与常用参数 → `references/commands.md`
 - state、退出码与处理动作 → `references/states.md`
-- 登录、任务空间、`--space` / `--resume` → `references/login.md`
+- 原生登录、会话复用与清理 → `references/login.md`
 - 只读边界与隐私 → `references/privacy-safety.md`
 - 自然语言 → 命令 → `references/examples.md`
 
@@ -22,8 +22,8 @@ description: "用本机 seu-cli 只读查询东南大学校园服务：校园卡
 ## 前置检查
 
 1. `seu-cli --version` 确认 CLI 可用。
-2. `seu-cli doctor` 看依赖：`ego_browser.state` 为 `not_found` 时，让用户先装好 Ego Lite 并完成首次启动（https://lite.ego.app/download），装好后重跑 `doctor`。`campus_session` 报告当前校园会话。
-3. 需要认证的命令先跑 `seu-cli session`（只读，不新建、不接管空间）。
+2. 网页业务可用 `seu-cli doctor` 检查 `webview_detected`。诊断不验证账号。
+3. 直接查询。仅校园网自助和教务使用 `session` 检查各自的加密会话。
 4. 不确定有没有对应命令时，用 `seu-cli list` 查已接入服务，用 `seu-cli catalog [关键词]` 查已盘点服务的验证范围与办理条件。
 
 ## 命令路由（摘要）
@@ -59,13 +59,12 @@ description: "用本机 seu-cli 只读查询东南大学校园服务：校园卡
 
 ## 登录
 
-- `login_required`：让用户在已打开的 Ego Lite 空间完成校园登录，然后**保留原命令和参数**加 `--space <结果里的 space> --resume` 重跑。
-- `login_pending`、`resume_required`：同理，细节见 `references/login.md`。
-- 不要替用户填账号、密码或验证码。`seu-cli login --auto` 只用 macOS 钥匙串里的凭据；遇到 `captcha_required` 或 `bad_credentials` 就停下交给用户，不要重试。
+- 检查 `schema`。校园网自助及教务分别用 `login` 和 `login --service ehall`，其他网页按需在原命令加 `--interactive`。
+- 由本人完成校园认证，不代填密码、验证码，不自动重试或清空设备。详见 `references/login.md`。
 
 ## 边界
 
-- 只读。业务写操作只有两处：`notices sync`（只写本机状态文件）和 `repair prepare`（只填草稿，不提交）。`login` / `logout` / `repair open` 只影响浏览器任务空间，不改业务数据。
+- 默认只读。同步通知会写本机文件。充值与报修仅预填，网关和后台服务管理须由用户明确要求。
 - 报修：先 `repair draft` 预览，再 `repair prepare` 填表；**核对与提交必须由用户本人在服务页面完成**。
 - 不支付、不开票、不退费、不预约、不取消、不签到、不报名、不评教、不选课、不改个人信息、不下载票据。
 - 不绕过统一身份认证、验证码或访问控制；不高频轮询，失败最多重试一次。

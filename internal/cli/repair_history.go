@@ -176,8 +176,6 @@ func addRepairHistory(group *cobra.Command, commands *registry) {
 		_, err := repairHistoryPage(page)
 		return err
 	}
-	var session sessionFlags
-	session.bind(cmd, "报修记录查询")
 	commands.add(group, cmd, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
 		wanted, err := repairHistoryStatus(status)
 		if err != nil {
@@ -187,13 +185,13 @@ func addRepairHistory(group *cobra.Command, commands *registry) {
 		if err != nil {
 			return result{}, err
 		}
-		input := session.input(cmd)
+		input := browserInput(cmd)
 		input["url"], input["status"] = repairPortal, wanted
 		// 省略 --page 时不追加 page 键，保持 0.4.0 的 driver 输入回执原样。
 		if cmd.Flags().Changed("page") {
 			input["page"] = wantPage
 		}
-		reply, err := callBrowser(cmd.Context(), campusBrowser+readRepairHistory, input, 120*time.Second)
+		reply, err := callBrowser(cmd.Context(), "repair_history", input, 120*time.Second)
 		if err != nil {
 			return result{}, err
 		}
@@ -245,8 +243,6 @@ func addRepairDetail(group *cobra.Command, commands *registry) {
 		_, err := repairHistoryCode(args[0])
 		return err
 	}
-	var session sessionFlags
-	session.bind(cmd, "报修记录查询")
 	commands.add(group, cmd, "browser_session", "read", func(cmd *cobra.Command, args []string) (result, error) {
 		wanted, err := repairHistoryStatus(status)
 		if err != nil {
@@ -260,9 +256,9 @@ func addRepairDetail(group *cobra.Command, commands *registry) {
 		if err != nil {
 			return result{}, err
 		}
-		input := session.input(cmd)
+		input := browserInput(cmd)
 		input["url"], input["status"], input["code"], input["page"] = repairPortal, wanted, code, wantPage
-		reply, err := callBrowser(cmd.Context(), campusBrowser+readRepairHistory, input, 120*time.Second)
+		reply, err := callBrowser(cmd.Context(), "repair_history", input, 120*time.Second)
 		if err != nil {
 			return result{}, err
 		}

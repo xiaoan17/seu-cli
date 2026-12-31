@@ -258,20 +258,6 @@ func sportsSlotsReport(reply browserReply, resource, date string) (object, error
 	return report, nil
 }
 
-// sportsFinish 只收掉本次自己新建的任务空间；待登录的空间必须留给用户。
-func sportsFinish(cmd *cobra.Command, reply browserReply) {
-	var newSpace bool
-	_ = json.Unmarshal(reply["new_space"], &newSpace)
-	delete(reply, "new_space")
-	if !newSpace {
-		return
-	}
-	if slices.Contains([]string{"login_required", "login_pending", "resume_required"}, reply.state()) {
-		return
-	}
-	finishLookup(cmd.Context(), reply)
-}
-
 func addSports(root *cobra.Command, commands *registry) {
 	cmd := &cobra.Command{
 		Use:   "sports",
@@ -310,8 +296,6 @@ func addSports(root *cobra.Command, commands *registry) {
 		}
 		return nil
 	}
-	var session sessionFlags
-	session.bind(cmd, "体育场馆查询")
 	commands.add(root, cmd, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
 		scope := sportsScopeAppointments
 		wire := sportsWireAppointments
@@ -352,15 +336,14 @@ func addSports(root *cobra.Command, commands *registry) {
 			}
 			wantedOffset = value
 		}
-		input := session.input(cmd)
+		input := browserInput(cmd)
 		input["scope"], input["resource"], input["date"] = wire, wantedResource, wantedDate
 		input["limit"], input["offset"] = wantedLimit, wantedOffset
-		reply, err := callBrowser(cmd.Context(), campusBrowser+readSports, input, 120*time.Second)
+		reply, err := callBrowser(cmd.Context(), "sports", input, 120*time.Second)
 		if err != nil {
 			return result{}, err
 		}
 		state := reply.state()
-		sportsFinish(cmd, reply)
 		if !slices.Contains(sportsVerifiedStates, state) {
 			return reply.result("ok"), nil
 		}

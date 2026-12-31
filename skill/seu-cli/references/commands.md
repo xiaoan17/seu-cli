@@ -8,28 +8,30 @@ seu-cli schema spending        # 某条命令的完整参数
 seu-cli schema notices fetch   # 子命令路径同样适用
 ```
 
-`authentication` 取值：`none`、`browser_session`、`desktop_session_for_live`。
-`effect` 取值：`read`、`preview`、`prepare_draft`、`open_form`、`start_browser_session`、`end_browser_session`、`write_local_state`。
+认证类型包括 `none`、`native_session`、`native_webview`、`desktop_session_for_live` 和 `campus_network_credentials`。
+通过 `schema` 检查 effect，特别注意本地写入、表单准备和校园网连接变更。
 
 ## 路由全表
 
 | 领域 | 命令 | 登录 | 说明 |
 | --- | --- | --- | --- |
-| 自检 | `doctor` | 无 | 依赖、工作台、校园会话 |
-| 自检 | `session` | 无 | 只读检查会话，不新建、不接管 |
+| 自检 | `doctor` | 无 | 检查系统 WebView |
+| 自检 | `session` | 业务会话 | 在线复核指定服务 |
 | 自检 | `schema [command ...]` | 无 | 参数与影响 |
 | 自检 | `services [name]` / `list` | 无（`--live` 需桌面会话） | 已接入服务；`--live` 读实时工作台。静态目录只是服务登记，不等于工作台可见应用；`catalog_unavailable` 时按 `fallback` 降级到静态目录 |
 | 自检 | `catalog [keyword]` | 无 | 服务盘点、验证范围、办理条件 |
-| 登录 | `login` | 无 | 打开登录页由用户完成；`--auto` 用钥匙串 |
-| 登录 | `logout` | 无 | 收掉登录空间；用户空间需 `--force` |
+| 登录 | `login` | 无 | 默认复用，支持 `--service selfservice/ehall/all` |
+| 登录 | `logout` | 无 | 删除指定服务会话，额外清理共享数据用 `--forget-device` |
 | 校园卡 | `balance [all\|network\|card]` | 浏览器会话 | 校园卡与网费余额 |
+| 校园卡 | `recharge status` / `alert` / `open` | 专用窗口 | 查询或预填，禁止支付 |
+| 网关 | `network status` / `doctor` / `login` / `logout` / `service` / `config` | 独立凭据 | 变更连接或配置前确认用户要求 |
 | 校园卡 | `spending` | 浏览器会话 | 逐笔流水，按天与商户汇总 |
 | 校园网 | `network summary` / `bills` / `topups` | 浏览器会话 | 用量、月账单、充值 |
 | 报修 | `repair history` / `detail CODE` | 浏览器会话 | 我的诉求列表与详情 |
 | 报修 | `repair schema` | 无 | 表单字段 |
 | 报修 | `repair draft` | 无 | 校验并打印草稿（预览） |
 | 报修 | `repair prepare` | 浏览器会话 | 填在线表单，不提交 |
-| 报修 | `repair open` | 浏览器会话 | 在 Ego Lite 打开表单 |
+| 报修 | `repair open` | 专用窗口 | 打开表单 |
 | 教务 | `academic timetable` / `exams` | 浏览器会话 | 研究生课表、考试 |
 | 教务 | `academic certificate-types` | 浏览器会话 | 当前研究生账号在官方页面可选的证明类型 |
 | 教务 | `academic degree-progress` / `blind-review` | 无 | 学位及毕业进度、校盲评阅书的官方入口和办理指引 |
@@ -51,10 +53,10 @@ seu-cli schema notices fetch   # 子命令路径同样适用
 
 ## 常用参数（以 `schema` 为准）
 
-**所有需要认证的命令**
+**需要认证的命令**
 
-- `--space <编号>`：指定已有任务空间。
-- `--resume`：用户已在该空间完成登录，让命令接管它。`--resume` 必须配 `--space`。
+- 支持 `--interactive` 的查询可在必要时显示专用认证窗口。
+- 其他命令按 `references/login.md` 区分校园网自助和教务。
 
 **`spending`**
 

@@ -27,7 +27,7 @@ npm install -g @anbc_17/seu-cli --registry=https://registry.npmjs.org
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 
-Linux 无桌面环境的浏览器依赖安装和校园登录步骤见 [Linux 网页业务指南](linux-browser.md)。
+Linux 的桌面环境、WebKitGTK和校园登录步骤见 [Linux 网页业务指南](linux-browser.md)。
 
 ---
 
@@ -101,16 +101,16 @@ seu-cli recharge alert --threshold 20            # 余额是否低于阈值，�
 | `recharge open` | `state: page_ready`、`page`、`method`、`method_label`、`amount`；页面已交给本人，不收空间 |
 | `recharge alert` | `state` 为 `ok` 或 `below_threshold`，附 `balance`、`threshold`、`recommended_method` 与下一步命令 |
 
-`scripts/seu-recharge-alert.sh` 包装了 `recharge alert`：低于阈值时发 macOS 通知并打印下一步命令；读不到余额（登录失效等）时以非零码退出，不会被当成「余额充足」。会话过期时会借用 `scripts/seu-auto.sh` 用钥匙串凭据自动登录后重试。
+`scripts/seu-recharge-alert.sh` 包装了 `recharge alert`：低于阈值时发 macOS 通知并打印下一步命令；读不到余额（登录失效等）时以非零码退出，不会被当成「余额充足」。会话失效时不会自动尝试登录。
 
 **边界**：
 - **不创建订单、不扣款**：脚本不点「卡片充值」提交按钮，也不调建行的下单、圈存、订阅接口；测试里有守卫断言这些字符串一个都不出现。
-- **微信与支付宝要本人确认**：页面上这两条是跳 App 的小程序支付（`weixin://` / `alipays://`）。桌面浏览器会弹系统「要打开微信吗」弹窗，自动化点不了（自动化环境里表现为 `ERR_UNKNOWN_URL_SCHEME`），要本人点「打开微信」；手机上在慧新 E 校 App 里可直接完成。`open` 最多把金额和方式预填好。
+- **微信与支付宝要本人确认**：页面上这两条是跳 App 的小程序支付（`weixin://` / `alipays://`）。CLI 不会启动外部支付应用；手机上在慧新 E 校 App 里可直接完成。`open` 最多把金额和方式预填好。
 - **银行卡支付（圈存）不做自动化**：页面绑卡后一次调用就扣款，命令行不碰。
 - **票据不进结果**：跳转链上的 `synjones-auth`、`ccbParam`、`SKEY` 等一旦出现在回执里，整体判 `recharge_unverified`。
 - 校园卡「智能充值」（服务端自动充值）当前账号显示「暂无设置」，未开放。
 
-状态取值：`ok`、`page_ready`、`below_threshold`、`login_required`、`login_pending`、`resume_required`、`recharge_space_missing`、`entry_unavailable`、`page_unverified`、`method_unavailable`、`method_unverified`、`amount_over_limit`、`amount_unverified`、`recharge_unverified`、`browser_error`、`browser_timeout`。
+状态取值：`ok`、`page_ready`、`below_threshold`、`login_required`、`entry_unavailable`、`page_unverified`、`method_unavailable`、`method_unverified`、`amount_over_limit`、`amount_unverified`、`recharge_unverified`、`browser_error`、`browser_timeout`。
 
 ---
 
@@ -144,13 +144,13 @@ seu-cli finance invoices --page-size 5
 | `finance bills` | `due.departments`（欠费部门汇总）、`paid.items`（缴费项目：应缴、已缴、减免、票据金额）、`paid.records[]`（每个缴费项目的已缴记录，含 `attempts` 记录试过的查询参数）；`--due-detail` 额外按部门查应缴明细 |
 | `finance invoices` | `tickets.rows[]`：票据号码、票据代码、开票日期、金额、`pdfUrl` 与 `invoice_state` |
 
-常用参数：`--page`、`--page-size`、`--search`、`--from`/`--to`（`YYYY-MM-DD`，一起传），以及和其他命令一样的 `--space`/`--resume`。
+常用参数：`--page`、`--page-size`、`--search`、`--from`/`--to`（`YYYY-MM-DD`，一起传），以及按需显示登录窗口的 `--interactive`。
 
 **边界**：不支付、不开票、不申请退费、不改个人信息、不下载票据（只给链接）。脚本里只允许调用 6 个查询接口，测试里有守卫断言支付/退费/开票/改绑一类路径一个都不出现。
 
-**会话与隐私**：平台走统一身份认证，已有 `seu-cli login` 的会话就直接可用。`getUser` 只用来判断登录是否成功，身份证、护照、手机、邮箱等字段值不进结果；票据的 `key`、`fid` 只列字段名，不输出值。
+**会话与隐私**：平台走统一身份认证，财务站点使用专用 WebView 内自己的站点存储。`getUser` 只用来判断登录是否成功，身份证、护照、手机、邮箱等字段值不进结果；票据的 `key`、`fid` 只列字段名，不输出值。
 
-状态取值：`ok`、`no_paid_records`、`no_invoices`、`partial`，以及失败时的 `login_required`（含 `store_missing`/`signon_page`/`http_401`/`code_401`；停在 VPN 网关时为 `vpn_gateway`）、`service_suspended`、`token_unverified`、`endpoint_missing`、`endpoint_not_allowed`、`response_unverified`、`structure_unverified`、`fields_unverified`、`unverified`、`finance_space_missing`、`finance_tab_ambiguous`、`browser_error`。
+状态取值：`ok`、`no_paid_records`、`no_invoices`、`partial`，以及失败时的 `login_required`（含 `store_missing`/`signon_page`/`http_401`/`code_401`；停在 VPN 网关时为 `vpn_gateway`）、`service_suspended`、`token_unverified`、`endpoint_missing`、`endpoint_not_allowed`、`response_unverified`、`structure_unverified`、`fields_unverified`、`unverified`、`browser_error`。
 
 ---
 
@@ -172,7 +172,7 @@ seu-cli grades
 
 **核验与边界**：四张表按 `table#xwkTable` / `#xxkTable` / `#bxkTable` / `#bkcjTable` 定位，表头逐字顺序一致才认；表头核验通过且零数据行才算空表，解析不出来一律不算空。只读 DOM，不点页签、不填表、不发请求、不下载。
 
-状态取值：`ok`（退出码 0）、`no_records`、`login_required`、`grades_space_missing`、`grades_tab_ambiguous`、`table_not_found`、`columns_unverified`、`structure_unverified`、`unverified`、`browser_error`、`browser_timeout`。
+状态取值：`ok`（退出码 0）、`no_records`、`login_required`、`table_not_found`、`columns_unverified`、`structure_unverified`、`unverified`、`browser_error`、`browser_timeout`。
 
 ---
 
@@ -188,7 +188,7 @@ seu-cli grades
 
 入口走门户应用中心 `https://i.seu.edu.cn/` 签发的只读授权查询 `shell.serviceShow`（直接打开应用深链会被 EMAP 返回 403）；不调任何埋点或收藏接口。授权地址及查询参数值绝不进入输出，Go 侧有守卫拦截票据字样。
 
-状态取值：`ok`、`partial`、`login_required`、`login_pending`、`resume_required`、`evaluation_space_missing`、`evaluation_tab_ambiguous`、`portal_frame_missing`、`service_not_found`、`permission_denied`、`grant_unverified`、`grant_missing`、`grant_ambiguous`、`origin_unverified`、`app_forbidden`、`endpoint_missing`、`endpoint_not_allowed`、`request_rejected`、`request_failed`、`response_unverified`、`structure_unverified`、`term_unverified`、`no_current_term`、`fields_unverified`、`evaluation_unverified`、`browser_error`、`browser_timeout`。
+状态取值：`ok`、`partial`、`login_required`、`portal_frame_missing`、`service_not_found`、`permission_denied`、`grant_unverified`、`grant_missing`、`grant_ambiguous`、`origin_unverified`、`app_forbidden`、`endpoint_missing`、`endpoint_not_allowed`、`request_rejected`、`request_failed`、`response_unverified`、`structure_unverified`、`term_unverified`、`no_current_term`、`fields_unverified`、`evaluation_unverified`、`browser_error`、`browser_timeout`。
 
 ---
 
@@ -257,54 +257,41 @@ seu-cli notices list --days 30              # 读本地已同步的通知，不�
 
 ---
 
-## 登录与会话
+## 原生登录与会话
 
-| 命令 | 作用 | 副作用 |
-| --- | --- | --- |
-| `seu-cli login` | 打开统一认证登录页，停在登录页就把空间交给本人完成 | 打开或复用任务空间 |
-| `seu-cli login --auto` | 用 macOS 钥匙串里的凭据自动登录 | 同上 |
-| `seu-cli session` | 只读检查当前会话是否可用 | 无 |
-| `seu-cli logout` | 收掉登录任务空间；归本人所有的空间需 `--force` | 结束任务空间 |
+日常直接运行查询。校园网自助和研究生教务分别保存加密业务会话，凭据库保护密钥。普通会话按学校的 Cookie 到期时间和服务端在线验证结果复用，满 24 小时不会强制重登。没有标注到期时间的 Cookie 也必须通过在线验证。查询和在线复核使用隔离窗口，网络错误不自动触发认证。
 
-准备钥匙串凭据（`-w` 放最后，终端不回显，默认服务名 `seu-sso`）：
+| 命令 | 行为 |
+| --- | --- |
+| `seu-cli login` | 优先在线复核校园网自助会话，成功时返回 `reused: true`。如需认证，先在后台等待单点登录跳转，停在认证页后才显示窗口 |
+| `seu-cli login --service ehall` | 认证研究生教务，供课表、考试、成绩、证明类型使用 |
+| `seu-cli login --service all` | 只为校园网自助和教务中缺失或明确失效的服务认证 |
+| `seu-cli login --silent` | 尝试已有会话或单点登录，不显示认证窗口，可叠加服务参数 |
+| `seu-cli session --service ehall` | 在线检查教务业务会话，不输出个人信息。省略服务参数时检查校园网自助 |
+| `seu-cli portal apps --interactive` | 在需要统一认证时显示专用窗口，其他支持此参数的业务也可使用 |
+| `seu-cli logout --service ehall` | 删除本机教务业务会话和密钥，保留专用窗口数据 |
+| `seu-cli logout --forget-device` | 删除校园网自助业务会话，并清空所有站点的共享窗口数据，独立的教务业务会话仍保留 |
 
-```bash
-security add-generic-password -U -s seu-sso -a '你的一卡通号' -w
-```
+门户、校园卡、财务和场馆等网页业务沿用本机专用 WebView。站点 Cookie、localStorage 和设备标记由系统 WebView 管理，保存期限取决于站点和操作系统。用户关闭窗口后，站点仅为本次会话签发的凭据可能失效。不要在公用设备上保留登录状态。必须换账号时先清除两个业务会话和共享窗口数据。清除本地数据不会撤销服务器上的设备登记。
 
-- 自动登录只提交一次；密码错误不重试（`bad_credentials`）；遇验证码立即停下交回用户（`captcha_required`）；已有可用会话时不碰钥匙串。
-- 校外网络若被引到 `vpn.seu.edu.cn` 网关页，返回 `login_required` 并附 `reason: vpn_gateway` 与 `hint`，不会误判为有效会话。
-- 三个等待时限可通过环境变量覆盖（毫秒，默认 15000 / 3000 / 100）：`SEU_CLI_SIGNON_TIMEOUT`、`SEU_CLI_SIGNON_SETTLE`、`SEU_CLI_SIGNON_POLL`。
+`login --temporary` 使用临时认证窗口。已有可用会话继续复用，不改变其有效期。通过临时窗口新保存的业务会话最多复用 24 小时。认证、验证码和设备信任由本人处理。不要在聊天中索取或粘贴密码、Cookie、验证码或票据。遇到 `login_required` 时按命令类型选择认证方式，`session` 的结果不能代表所有业务。遇到 VPN 网关先确认网络。网关连接命令 `network login` 单独管理网络连接凭据。
 
-### 任务空间状态机
+macOS 上，日常查询、`session` 和 `login --silent` 会在读取 CLI 业务会话密钥时禁止钥匙串弹窗。若系统要求授权，命令会返回 `keychain_authorization_required`。此时先核对程序来源和路径，再用同一份程序执行相应的 `login`，只在 macOS 系统对话框里授权。临时签名的开发版重新构建后可能再次要求授权。拒绝读取会保留已有的加密会话，无需清除设备或重置校园密码。
 
-| 匹配到的空间 | 本次请求 | 动作 | 结果 |
-| --- | --- | --- | --- |
-| 没有 | 未指定编号或按名字找不到 | 新建 | 继续执行 |
-| 编号命中但名字不是本命令的 | — | 报错 | `space_missing`（报修为 `wrong_space`） |
-| 归 agent 所有 | — | 复用 | 继续执行 |
-| 已交回给用户 | 无 `--resume` | 停手 | `login_pending` |
-| 已交回给用户 | `--resume` | 接管 | 继续执行 |
-| 归用户所有 | 无 `--resume` | 停手 | `resume_required` |
-| 归用户所有 | `--resume` | 认领 | 继续执行 |
+默认 `doctor` 不访问凭据库。可选的 `doctor --probe` 会在隔离窗口渲染离线页，并使用独立的随机测试条目验证系统凭据库的写入、读取和删除。系统可能弹出授权提示。诊断不会访问校园站点。
 
 ### 常见状态码
 
-| state | 含义 | 处理 |
-| --- | --- | --- |
-| `login_required` | 停在登录页 | 在已打开空间登录后带 `--space <编号> --resume` 重跑，或先跑 `seu-cli login` |
-| `login_required` + `reason: vpn_gateway` | 当前网络停在学校 VPN 网关 | 连上校园网或 VPN 后重跑 |
-| `login_pending` / `resume_required` | 空间归用户所有或正等登录 | 确认或登录后带 `--resume` 继续 |
-| `credential_missing` / `credential_unreadable` | 钥匙串缺少或读不到凭据 | 在终端写入或更新钥匙串凭据 |
-| `captcha_required` / `bad_credentials` | 出现验证码或账号密码错误 | 手动完成验证码或更新凭据，不自动重试 |
-| `catalog_unavailable` | `services --live` 读不到数智东南工作台 | 看 `reason`/`requires`，按 `fallback` 退回 `seu-cli services` |
-| `service_unavailable`（`classrooms`） | 站点回的是 HTML 提示页而不是接口数据，带 `status` 和页面 `title`（校外网络实测是 HTTP 421「升级维护中」） | 连上校园网或 VPN 后重跑；不是页面结构变了 |
-| `loans_entry_missing`（`library loans`） | 等不到「我的图书馆」入口：页面没加载出来或站点不给访问 | 同上；入口出现多个才是 `loans_entry_ambiguous` |
-| `browser_timeout` | 等待超时（带 `timeout_ms`） | 本次新建空间自动收掉，已有 `--space` 原样保留 |
+| state | 处理 |
+| --- | --- |
+| `session_busy` | 等正在使用专用窗口的命令结束 |
+| `credential_store_unavailable` | 检查系统凭据库是否可访问，不要删除会话重试 |
+| `navigation_blocked` | 页面跳转超出允许范围，停止并核对站点 |
+| `webview_unavailable` | 用 doctor 检查运行时和桌面环境 |
+| `browser_timeout` | 页面等待超时，检查网络，保留已有会话 |
+| `catalog_unavailable` | 实时工作台不可读，可改用静态列表 |
 
-登录链路的发版前检查见 [docs/login-smoke.md](login-smoke.md)。
-
----
+登录验收见[测试说明](login-smoke.md)。
 
 ## Agent 调用与服务目录
 
@@ -323,7 +310,7 @@ seu-cli catalog --area academic
 
 ## 本地构建
 
-交叉编译 6 端 Go 二进制需要 Go 1.23+ 与 Node.js 18+；若要同时编译 macOS 的 `seu-campus` 实时工作台辅助程序，需在 macOS 上安装 Apple Command Line Tools：
+交叉编译 6 端 Go 二进制需要 Go 1.27.3+ 与 Node.js 18+；若要同时编译 macOS 的 `seu-campus` 实时工作台辅助程序，需在 macOS 上安装 Apple Command Line Tools：
 
 ```bash
 npm test

@@ -22,11 +22,6 @@ const activitiesEntry = "https://dekt.seu.edu.cn/zhtw/"
 // 只有这些状态才算「读到了并核验过结构」，其余一律按失败退出。
 var activitiesVerifiedStates = []string{"ok", "partial"}
 
-// 这些状态要把任务空间留给用户：登录待办、接管待确认、空间缺失。
-var activitiesKeepSpaceStates = []string{
-	"login_required", "login_pending", "resume_required", "activities_space_missing",
-}
-
 // 只读白名单：脚本里出现的列表接口只能在其中。
 var activitiesListEndpoints = []string{
 	"/zhtw/zyz/hdzx/ajaxList",
@@ -55,36 +50,21 @@ func addActivities(root *cobra.Command, commands *registry) {
 		Short: "查询第二课堂活动与学时（只读）",
 		Args:  cobra.NoArgs,
 	}
-	var session sessionFlags
-	session.bind(cmd, "第二课堂查询")
 	commands.add(root, cmd, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
-		input := session.input(cmd)
-		reply, err := callBrowser(cmd.Context(), campusBrowser+readActivities, input, activitiesTimeout)
+		input := browserInput(cmd)
+		reply, err := callBrowser(cmd.Context(), "activities", input, activitiesTimeout)
 		if err != nil {
 			return result{}, err
 		}
-		var newSpace bool
-		_ = json.Unmarshal(reply["new_space"], &newSpace)
-		delete(reply, "new_space")
 		state := reply.state()
 		if !slices.Contains(activitiesVerifiedStates, state) {
-			// 登录待办等状态要把空间留给用户；其余失败状态收掉本次自己新建的空间。
-			if newSpace && !slices.Contains(activitiesKeepSpaceStates, state) {
-				finishLookup(cmd.Context(), reply)
-			}
 			return reply.result("ok"), nil
 		}
 		if err := activitiesVerified(reply, state); err != nil {
-			if newSpace {
-				finishLookup(cmd.Context(), reply)
-			}
 			return result{body: object{
 				"state": "activities_unverified", "service": activitiesService,
 				"entry": activitiesEntry, "reason": err.Error(),
 			}, code: 1}, nil
-		}
-		if newSpace {
-			finishLookup(cmd.Context(), reply)
 		}
 		return reply.result("ok"), nil
 	})

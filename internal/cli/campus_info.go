@@ -58,17 +58,10 @@ func addCampusInfo(root *cobra.Command, commands *registry) {
 		return validAcademicYear(year)
 	}
 	commands.add(group, calendar, "none", "read", func(cmd *cobra.Command, _ []string) (result, error) {
-		reply, err := callBrowser(cmd.Context(), campusBrowser+readCampusInfo,
+		reply, err := callBrowser(cmd.Context(), "campus_info",
 			object{"year": year}, 90*time.Second)
 		if err != nil {
 			return result{}, err
-		}
-		var newSpace bool
-		_ = json.Unmarshal(reply["new_space"], &newSpace)
-		delete(reply, "new_space")
-		// 公开页面不需要账号：无论成功与否都收掉本次任务空间。
-		if newSpace {
-			finishLookup(cmd.Context(), reply)
 		}
 		if reply.state() != "ok" {
 			return reply.result("ok"), nil

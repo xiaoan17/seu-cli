@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const version = pkg.version;
-const noticeFile = join(root, "internal", "networkportal", "LICENSE");
+
 const noticeName = "THIRD_PARTY_NOTICES.txt";
 
 const TARGETS = [
@@ -52,6 +52,7 @@ if (checkSyncOnly) {
   process.exit(0);
 }
 
+const notices = execFileSync(process.execPath, ["scripts/third-party-notices.mjs"], { cwd: root });
 const buildDir = join(root, "build");
 const destination = join(buildDir, "npm-packages");
 mkdirSync(buildDir, { recursive: true });
@@ -129,7 +130,7 @@ try {
     }
 
     writePlatformPackageJson(pkgDir, target);
-    copyFileSync(noticeFile, join(pkgDir, noticeName));
+    writeFileSync(join(pkgDir, noticeName), notices);
   }
 
   rmSync(destination, { recursive: true, force: true });
@@ -144,7 +145,7 @@ try {
     mkdirSync(npmDistDir, { recursive: true });
 
     const checksumLines = [];
-    copyFileSync(noticeFile, join(releaseDir, noticeName));
+    writeFileSync(join(releaseDir, noticeName), notices);
     checksumLines.push(`${sha256File(join(releaseDir, noticeName))}  ${noticeName}`);
     for (const target of TARGETS) {
       const srcBin = join(destination, target.key, "bin", `seu-cli${target.ext}`);

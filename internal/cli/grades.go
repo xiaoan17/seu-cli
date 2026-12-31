@@ -7,13 +7,10 @@ import (
 	"errors"
 	"regexp"
 	"slices"
-	"time"
-
-	"github.com/spf13/cobra"
 )
 
-//go:embed browser/grades.js
-var readGradesScript string
+//go:embed browser/grades_view.js
+var GradesViewJS string
 
 const (
 	gradesService = "研究生成绩"
@@ -97,56 +94,27 @@ func unverifiedGrades(reason string) result {
 }
 
 // addGrades 注册「研究生成绩（ehall 我的成绩应用）」的只读查询命令。
-func addGrades(root *cobra.Command, commands *registry) {
-	cmd := &cobra.Command{
-		Use:   "grades",
-		Short: "查询研究生成绩、学分与规格化平均成绩（只读）",
-		Args:  cobra.NoArgs,
+func gradeReport(decoded gradesReply, reply browserReply) result {
+	report := object{
+		"state": "ok", "service": gradesService, "scope": gradesScope,
+		"entry": gradesEntry, "summary": decoded.Summary, "notes": decoded.Notes,
 	}
-	var session sessionFlags
-	session.bind(cmd, "研究生成绩")
-	commands.add(root, cmd, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
-		input := session.input(cmd)
-		reply, err := callBrowser(cmd.Context(), campusBrowser+readGradesScript, input, 90*time.Second)
-		if err != nil {
-			return result{}, err
-		}
-		var newSpace bool
-		_ = json.Unmarshal(reply["new_space"], &newSpace)
-		delete(reply, "new_space")
-		if reply.state() != "ok" {
-			// 登录、标签页、表结构等状态原样回传；待登录的空间必须留给用户。
-			return reply.result("ok"), nil
-		}
-		decoded, err := decodeGrades(reply)
-		if err != nil {
-			return unverifiedGrades(err.Error()), nil
-		}
-		// 只在成功且空间是本次新建时收掉。
-		if newSpace {
-			finishLookup(cmd.Context(), reply)
-		}
-		report := object{
-			"state": "ok", "service": gradesService, "scope": gradesScope,
-			"entry": gradesEntry, "summary": decoded.Summary, "notes": decoded.Notes,
-		}
-		total := 0
-		for _, key := range gradesGroupOrder {
-			group := decoded.Groups[key]
-			report[key] = object{"columns": group.Columns, "rows": group.Rows}
-			total += len(group.Rows)
-		}
-		if total == 0 {
-			// 四张表都核验通过却一行都没有：如实报没有记录，不当成成功。
-			report["state"] = "no_records"
-			if raw, present := reply["space"]; present {
-				report["space"] = raw
-			}
-			return result{body: report, code: 1}, nil
-		}
+	total := 0
+	for _, key := range gradesGroupOrder {
+		group := decoded.Groups[key]
+		report[key] = object{"columns": group.Columns, "rows": group.Rows}
+		total += len(group.Rows)
+	}
+	if total == 0 {
+		// 四张表都核验通过却一行都没有：如实报没有记录，不当成成功。
+		report["state"] = "no_records"
 		if raw, present := reply["space"]; present {
 			report["space"] = raw
 		}
-		return result{body: report}, nil
-	})
+		return result{body: report, code: 1}
+	}
+	if raw, present := reply["space"]; present {
+		report["space"] = raw
+	}
+	return result{body: report}
 }

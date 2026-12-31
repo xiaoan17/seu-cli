@@ -4,7 +4,6 @@
 // 硬性边界：不点击任何按钮、不填写任何输入框、不发送任何表单数据、不下载任何附件。
 // 顶层框架页上常驻的那个表单（含若干输入框与按钮）一律不碰、不填、不点。
 
-const reimburseSpace = "东南大学财务处综合信息查询";
 const reimburseOrigin = "https://caiwuchujf.seu.edu.cn";
 const reimburseEntryPath = "/WFManager/home2.jsp";
 const reimburseEntry = reimburseOrigin + reimburseEntryPath;
@@ -110,7 +109,7 @@ function reimburseNotes(view) {
 }
 
 // 顶层框架页的现状：只看地址与菜单函数在不在，不看任何表单。
-// 函数体自包含（Ego page.evaluate 不传闭包）。
+// 函数体自包含（page.evaluate 不传闭包）。
 function reimburseTopView(args) {
   const originOk = location.origin === args.origin;
   let menuFunction = false;
@@ -121,7 +120,7 @@ function reimburseTopView(args) {
 }
 
 // 调用平台自己的菜单函数切菜单。
-// 函数体自包含（Ego page.evaluate 不传闭包）。
+// 函数体自包含（page.evaluate 不传闭包）。
 function reimburseMenuSwitch(args) {
   let fn = null;
   try { fn = typeof globalThis[args.menuFunction] === "function" ? globalThis[args.menuFunction] : null; } catch { fn = null; }
@@ -132,7 +131,7 @@ function reimburseMenuSwitch(args) {
 
 // 在目标 frame 里找文字完全等于 label 的菜单链接，只读它的地址。
 // 地址不是可直接读取的 URL 时一律不调用任何处理脚本，报 unverified。
-// 函数体自包含（Ego page.evaluate 不传闭包）。
+// 函数体自包含（page.evaluate 不传闭包）。
 function reimburseMenuTarget(args) {
   const readText = node => {
     let text = "";
@@ -300,7 +299,7 @@ function reimburseMenuTarget(args) {
 }
 
 // 把承载 framePath 的那个 iframe 指向菜单项的地址：等同于菜单切换，不发送任何数据。
-// 函数体自包含（Ego page.evaluate 不传闭包）。
+// 函数体自包含（page.evaluate 不传闭包）。
 function reimburseFrameNavigate(args) {
   let frames = [];
   try { frames = [...document.querySelectorAll("iframe")]; } catch { return { state: "frame_not_loaded", reason: "top_unreadable" }; }
@@ -318,7 +317,7 @@ function reimburseFrameNavigate(args) {
 }
 
 // 体检通过后调用平台自己的菜单函数：只传解析出来的参数，不碰别的处理脚本。
-// 函数体自包含（Ego page.evaluate 不传闭包）。
+// 函数体自包含（page.evaluate 不传闭包）。
 function reimburseMenuInvoke(args) {
   let frames = [];
   try { frames = [...document.querySelectorAll("iframe")]; } catch { return { state: "frame_not_loaded", reason: "top_unreadable" }; }
@@ -364,7 +363,7 @@ function reimburseMenuInvoke(args) {
 
 // 读目标 frame 里的表格：表头映射成字段名，行数据按列对齐。
 // 空表必须带页面自己的空标记，否则一律按结构变了处理。
-// 函数体自包含（Ego page.evaluate 不传闭包）。
+// 函数体自包含（page.evaluate 不传闭包）。
 function reimburseFrameView(args) {
   const readText = node => {
     let text = "";
@@ -807,26 +806,7 @@ function reimburseFrameView(args) {
   };
 }
 
-async function reimbursePage(task, newSpace) {
-  const tabs = await task.tabs();
-  const serviceTabs = tabs.filter(tab => {
-    try {
-      const url = new URL(tab.url);
-      return url.origin === reimburseOrigin || (url.protocol === "https:" && authHosts.includes(url.hostname));
-    } catch {
-      return false;
-    }
-  });
-  const blank = tabs.length === 1 && tabs[0].url === "about:blank";
-  const fresh = newSpace && tabs.length === 1 && (await task.pages()).length === 1;
-  let target = serviceTabs.length === 1 ? serviceTabs[0] : null;
-  if (!target && !serviceTabs.length && (blank || fresh)) target = tabs[0];
-  if (!target) {
-    return { state: "reimburse_tab_ambiguous", tabs: tabs.length, service_tabs: serviceTabs.length };
-  }
-  const page = target.label ? task.page(target.label) : await task.adopt(target.page);
-  return { state: "ok", page };
-}
+
 
 // 进平台入口：已经在框架页上就不重复打开；停在登录页一律交给 campus.js 的结论。
 async function reimburseEnter(page) {
@@ -958,6 +938,7 @@ function reimburseRequestedMismatch(viewKey, controls, options) {
   return null;
 }
 
+// Native entry
 async function run() {
   const command = input.command === "reimbursements" || input.command === "remuneration" || input.command === "projects"
     ? input.command
@@ -965,29 +946,13 @@ async function run() {
   const viewKey = command === "reimbursements" && input.history === true ? "reimbursements_history" : command;
   const view = viewKey ? reimburseViews[viewKey] : null;
   if (!view) {
-    emit({ state: "unknown_command", space: input.space ?? null, new_space: false });
+    emit({ state: "unknown_command" });
     return;
   }
-  // 跟随菜单的视图每次用独立的新空间：复用空间里平台自己的页签缓存会让页面打不开。
-  const spaceName = view.menu_label ? reimburseSpace + "-" + Date.now().toString(36) : reimburseSpace;
-  const lookup = await lookupTask(spaceName, "reimburse_space_missing");
-  if (!lookup) return;
-  const { task, newSpace } = lookup;
-  const finishIfOwn = async () => {
-    if (!view.menu_label || !newSpace) return;
-    try { await task.finish({ keep: [] }); } catch {}
-  };
   try {
-    const picked = await reimbursePage(task, newSpace);
-    if (picked.state !== "ok") {
-      emit({ command, view: viewKey, ...picked, space: task.spaceId, new_space: newSpace });
-      return;
-    }
-    const page = picked.page;
     const entered = await reimburseEnter(page);
     if (entered.state !== "ok") {
-      if (entered.state === "login_required") await task.handOff();
-      emit({ command, view: viewKey, entry: reimburseEntry, ...entered, space: task.spaceId, new_space: newSpace });
+      emit({ command, view: viewKey, entry: reimburseEntry, ...entered });
       return;
     }
     const switched = await page.evaluate(reimburseMenuSwitch, {
@@ -997,16 +962,13 @@ async function run() {
       emit({
         command, view: viewKey, entry: reimburseEntry, menu_code: view.code,
         ...(switched ?? { state: "menu_switch_failed", reason: "evaluate_failed" }),
-        space: task.spaceId, new_space: newSpace,
       });
       return;
     }
     const read = view.menu_label ? await reimburseFollow(page, view) : await reimburseRead(page, view.frame_path, view);
     if (read.state !== "ok") {
-      if (read.state === "login_required") await task.handOff();
       emit({
         command, view: viewKey, entry: reimburseEntry, menu_code: view.code, ...read,
-        space: task.spaceId, new_space: newSpace,
       });
       return;
     }
@@ -1017,7 +979,7 @@ async function run() {
       emit({
         command, view: viewKey, entry: reimburseEntry, menu_code: view.code,
         frame: { state: "ok", path: read.frame_path, query_keys: read.frame_query_keys ?? [] },
-        ...mismatch, space: task.spaceId, new_space: newSpace,
+        ...mismatch,
       });
       return;
     }
@@ -1033,14 +995,10 @@ async function run() {
       amount_unit: "unverified",
       pagination_semantics: "unverified",
       notes: reimburseNotes(viewKey),
-      space: task.spaceId,
-      new_space: newSpace,
     });
   } catch {
-    emit({ state: "browser_error", command, space: task.spaceId, new_space: newSpace });
-  } finally {
-    await finishIfOwn();
+    emit({ state: "browser_error", command });
   }
 }
-try { await run(); }
-catch { emit({ state: "browser_error", space: input.space ?? null, new_space: false }); }
+
+await run();

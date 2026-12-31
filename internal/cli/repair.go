@@ -161,16 +161,14 @@ func addRepair(root *cobra.Command, commands *registry) {
 	var formFields repairFlags
 	formFields.bind(prepare, true)
 	addRepairForm(group, commands, prepare, "prepare_draft", &formFields)
-	open := &cobra.Command{Use: "open", Short: "在 Ego Lite 打开学校报修表单", Args: cobra.NoArgs}
+	open := &cobra.Command{Use: "open", Short: "在原生窗口打开学校报修表单", Args: cobra.NoArgs}
 	addRepairForm(group, commands, open, "open_form", nil)
 	addRepairHistory(group, commands)
 }
 
 func addRepairForm(group *cobra.Command, commands *registry, form *cobra.Command, effect string, fields *repairFlags) {
-	var session sessionFlags
-	session.bind(form, "报修")
 	commands.add(group, form, "browser_session", effect, func(cmd *cobra.Command, _ []string) (result, error) {
-		input := session.input(cmd)
+		input := browserInput(cmd)
 		input["url"], input["draft"] = repairPortal, nil
 		if fields != nil {
 			values, err := fields.fields(true)
@@ -179,7 +177,7 @@ func addRepairForm(group *cobra.Command, commands *registry, form *cobra.Command
 			}
 			input["draft"] = values
 		}
-		reply, err := callBrowser(cmd.Context(), campusBrowser+openRepair, input, 90*time.Second)
+		reply, err := callBrowser(cmd.Context(), "repair", input, 90*time.Second)
 		if err != nil {
 			return result{}, err
 		}

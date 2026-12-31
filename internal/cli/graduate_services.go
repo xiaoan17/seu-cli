@@ -17,20 +17,12 @@ const certificateEntry = "https://ehall.seu.edu.cn/gsapp/sys/wdzmdysqapp/*defaul
 
 func addCertificateTypes(group *cobra.Command, commands *registry) {
 	cmd := &cobra.Command{Use: "certificate-types", Short: "查询当前研究生账号可选的证明类型", Args: cobra.NoArgs}
-	var session sessionFlags
-	session.bind(cmd, "研究生证明类型")
 	commands.add(group, cmd, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
-		reply, err := callBrowser(cmd.Context(), campusBrowser+readCertificateTypes, session.input(cmd), 75*time.Second)
+		reply, err := callBrowser(cmd.Context(), "certificate_types", browserInput(cmd), 75*time.Second)
 		if err != nil {
 			return result{}, err
 		}
-		var newSpace bool
-		_ = json.Unmarshal(reply["new_space"], &newSpace)
-		delete(reply, "new_space")
 		state := reply.state()
-		if newSpace && state != "login_required" && state != "browser_timeout" {
-			finishLookup(cmd.Context(), reply)
-		}
 		if state == "login_required" || state == "browser_timeout" {
 			return reply.result("ok"), nil
 		}

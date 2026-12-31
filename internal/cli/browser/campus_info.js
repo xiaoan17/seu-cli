@@ -1,5 +1,4 @@
 
-const calendarSpace = "东南大学校历查询";
 const calendarOrigin = "https://jwc.seu.edu.cn";
 const calendarIndexPath = "/xl/list.htm";
 const calendarIndex = calendarOrigin + calendarIndexPath;
@@ -8,7 +7,7 @@ const calendarYearTitle = /^东南大学(\d{4})-(\d{4})学年校历$/;
 const calendarKinds = ["校历", "节假日", "上课时间"];
 
 // 索引证据固定为 https://jwc.seu.edu.cn/xl/list.htm；其余一律拒绝且不回显地址。
-// href 按当前页真实解析，不推导路径。函数体自包含（Ego page.evaluate 不传闭包）。
+// href 按当前页真实解析，不推导路径。函数体自包含（page.evaluate 不传闭包）。
 function calendarIndexView() {
   if (location.origin !== "https://jwc.seu.edu.cn") return { state: "origin_unverified" };
   if (location.pathname !== "/xl/list.htm") return { state: "path_unverified" };
@@ -32,7 +31,7 @@ function calendarIndexView() {
 }
 
 // 只保留有名称、属校历/节假日/上课时间、且落在同源 /_upload/ 的 jpg/png/pdf 附件；
-// 不读图、不推断任何日期。函数体自包含（Ego page.evaluate 不传闭包）。
+// 不读图、不推断任何日期。函数体自包含（page.evaluate 不传闭包）。
 function calendarPageView() {
   if (location.origin !== "https://jwc.seu.edu.cn") return { state: "origin_unverified" };
   const kinds = ["校历", "节假日", "上课时间"];
@@ -87,18 +86,5 @@ async function readCalendar(page, year) {
   return view.attachments.length ? { state: "ok", ...result } : { state: "attachments_missing", ...result };
 }
 
-async function run() {
-  const lookup = await lookupTask(calendarSpace, "calendar_space_missing");
-  if (!lookup) return;
-  const { task, newSpace } = lookup;
-  try {
-    const pages = await task.pages();
-    const page = pages[0] ?? await task.adopt((await task.tabs())[0].page);
-    const outcome = await readCalendar(page, input.year ?? null);
-    emit({ ...outcome, space: task.spaceId, new_space: newSpace });
-  } catch {
-    emit({ state: "browser_error", space: task.spaceId, new_space: newSpace });
-  }
-}
-try { await run(); }
-catch { emit({ state: "browser_error", space: input.space ?? null, new_space: false }); }
+// Native entry
+emit(await readCalendar(page, input.year ?? null));

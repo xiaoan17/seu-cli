@@ -8,23 +8,20 @@
 | 1 | 业务操作失败或尚未完成 | 读 `state` 决定下一步，不要原样重试 |
 | 2 | 参数用法错误 | 诊断在 stderr；用 `seu-cli schema <命令路径>` 修正参数后重跑 |
 
-超时也返回 JSON：`state` 为 `browser_timeout`，`timeout_ms` 是本次等待时长，退出码 1。本次新建的任务空间会被自动收掉；用 `--space` 指定的已有空间原样保留，可以稍后重试。
+超时返回 `browser_timeout`，先检查网络，保留现有会话。
 
 ## 通用 state
 
 | state | 含义 | 处理 |
 | --- | --- | --- |
 | `ok` | 成功 | 解读结果 |
-| `login_required` | 停在登录页 | 用户在已打开的空间完成登录，保留原命令与参数加 `--space <space> --resume` 重跑；或先跑 `seu-cli login` |
-| `login_pending` | 空间已交回给用户，等其登录 | 用户登录后加 `--resume` 继续 |
-| `resume_required` | 空间归用户所有 | 用户确认后加 `--resume` 接管 |
-| `credential_missing` / `credential_unreadable` | 钥匙串里没有或读不到凭据 | 让用户在本机终端按 README 写入或更新凭据 |
-| `captcha_required` | 门户要求验证码 | 自动登录已停下；让用户手动在那个空间完成，不要重试 |
-| `bad_credentials` | 用户名或密码错误 | 让用户更新钥匙串凭据；不会自动重试 |
-| `space_missing` / `wrong_space` | 指定编号找不到或名字对不上 | 去掉 `--space` 重跑，或改用正确的编号 |
-| `space_user_owned` | 空间归用户所有 | 需要用户确认；`logout` 要 `--force` |
-| `browser_timeout` | 等待超时 | 看 `timeout_ms`；可稍后重试一次 |
-| `browser_error` | 浏览器调用失败 | 看 `driver_exit`；检查 Ego Lite 与登录态 |
+| `login_required` | 当前服务需要认证 | 见 `login.md` |
+| `session_busy` | 其他命令占用会话 | 等待其正常结束 |
+| `navigation_blocked` | 跳转被阻止 | 不关闭安全检查 |
+| `keychain_authorization_required` | macOS 要求用户授权当前程序访问业务密钥 | 停止自动重试。由本人核对程序来源后在系统窗口授权，不要索取密码或清理设备 |
+| `credential_store_unavailable` | 无法访问凭据库 | 检查本机系统授权 |
+| `browser_timeout` | 等待超时 | 检查网络 |
+| `browser_error` | 页面操作失败 | 检查 WebView 和认证状态 |
 | `catalog_unavailable` | `services --live` 读不到工作台 | **不是「没有服务」**；看 `reason` / `requires`，按 `fallback`（`seu-cli services`）读静态登记目录；`retryable` 为假时不要重试 |
 | `error` | 命令内部错误 | 看 `message` |
 
@@ -52,7 +49,7 @@
 
 ## 重试策略
 
-- `login_required` / `login_pending` / `resume_required`：完成登录后重跑一次。
+- `login_required`：完成登录后重跑一次。
 - `browser_timeout`、`network_error` 类：最多重试一次。
 - 各类 `*_unverified` / `structure_unverified` / `columns_unverified` / `fields_unverified`、以及参数错误：**不要重试**，直接报告。
 - 不要循环轮询；不要为了通过而放宽时限缺省值。

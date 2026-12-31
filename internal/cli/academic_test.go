@@ -28,7 +28,7 @@ func surveyBrowserScript(t *testing.T, module, scenario string) object {
 }
 
 func TestAcademicExamMarkers(t *testing.T) {
-	result := surveyBrowserScript(t, readAcademicScript, `
+	result := surveyBrowserScript(t, readAcademicScript(), `
 const path = academicEntries.exams;
 location = { origin: academicOrigin, pathname: path };
 const term = node("2026-2027学年 秋季");

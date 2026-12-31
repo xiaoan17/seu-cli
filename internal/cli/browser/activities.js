@@ -4,12 +4,11 @@
 
 const activitiesOrigin = "https://dekt.seu.edu.cn";
 const activitiesEntry = activitiesOrigin + "/zhtw/";
-const activitiesSpace = "东南大学第二课堂查询";
 const activitiesService = "第二课堂";
 
 function activitiesHint(state) {
   if (state === "ctx_unverified") {
-    return "第二课堂的上下文接口没有给出可用的菜单：会话可能已过期；先运行 seu-cli login --auto 再试。";
+    return "第二课堂的上下文接口没有给出可用的菜单：会话可能已过期；可由本人使用 seu-cli activities --interactive 检查认证。";
   }
   return null;
 }
@@ -78,7 +77,7 @@ function activitiesNotes() {
 
 // 在页面上下文里把四个只读查询一次读完：ctx（菜单与令牌）、首页校园活动、三个子页面列表。
 // 令牌只在页面里用，不出页面；ctx 里的个人信息一律不回传。
-// 函数体自包含（Ego page.evaluate 不传闭包）。
+// 函数体自包含（page.evaluate 不传闭包）。
 async function activitiesCollect(options) {
   if (location.origin !== options.origin) {
     return { state: "origin_unverified", href_origin: location.origin };
@@ -370,26 +369,7 @@ async function activitiesCollect(options) {
   };
 }
 
-async function activitiesPage(task, newSpace) {
-  const tabs = await task.tabs();
-  const serviceTabs = tabs.filter(tab => {
-    try {
-      const url = new URL(tab.url);
-      return url.origin === activitiesOrigin || (url.protocol === "https:" && authHosts.includes(url.hostname));
-    } catch {
-      return false;
-    }
-  });
-  const blank = tabs.length === 1 && tabs[0].url === "about:blank";
-  const fresh = newSpace && tabs.length === 1 && (await task.pages()).length === 1;
-  let target = serviceTabs.length === 1 ? serviceTabs[0] : null;
-  if (!target && !serviceTabs.length && (blank || fresh)) target = tabs[0];
-  if (!target) {
-    return { state: "activities_tab_ambiguous", tabs: tabs.length, service_tabs: serviceTabs.length };
-  }
-  const page = target.label ? task.page(target.label) : await task.adopt(target.page);
-  return { state: "ok", page };
-}
+
 
 function activitiesFailureOf(group) {
   if (!group || group.state === "ok") return null;
@@ -403,7 +383,7 @@ function activitiesFailureOf(group) {
   };
 }
 
-// 第一次进这个站点时，ctx 接口会先回一份空菜单（实测新空间第一次 menu_count 为 0，
+// 第一次进这个站点时，ctx 接口会先回一份空菜单（实测首次访问时 menu_count 为 0，
 // 三个列表全报 menu_not_found，再跑一次就有 47 项）。菜单为空时隔一会儿重读，最多三次；
 // 一直为空就照原样报，不把「空菜单」猜成别的。
 const activitiesMenuRetries = 2;
@@ -418,25 +398,16 @@ async function activitiesCollectSettled(page, options) {
   return collected;
 }
 
+// Native entry
 async function run() {
-  const lookup = await lookupTask(activitiesSpace, "activities_space_missing");
-  if (!lookup) return;
-  const { task, newSpace } = lookup;
   try {
-    const picked = await activitiesPage(task, newSpace);
-    if (picked.state !== "ok") {
-      emit({ ...picked, space: task.spaceId, new_space: newSpace });
-      return;
-    }
-    if (await open(picked.page, activitiesEntry)) {
-      await task.handOff();
+    if (await open(page, activitiesEntry)) {
       emit({
         state: "login_required", entry: activitiesEntry,
-        space: task.spaceId, new_space: newSpace,
       });
       return;
     }
-    const collected = await activitiesCollectSettled(picked.page, {
+    const collected = await activitiesCollectSettled(page, {
       origin: activitiesOrigin,
       ctxPath: activitiesCtxPath,
       campusPath: activitiesCampusPath,
@@ -451,7 +422,6 @@ async function run() {
     if (!collected) {
       emit({
         state: "browser_error", entry: activitiesEntry,
-        space: task.spaceId, new_space: newSpace,
       });
       return;
     }
@@ -459,7 +429,6 @@ async function run() {
       emit({
         ...collected, service: activitiesService, entry: activitiesEntry,
         hint: activitiesHint(collected.state),
-        space: task.spaceId, new_space: newSpace,
       });
       return;
     }
@@ -467,7 +436,6 @@ async function run() {
     const failures = groups.map(activitiesFailureOf).filter(Boolean);
     const truncated = collected.lists.some(list => list.state === "ok" && list.count > list.rows.length);
     const state = activitiesWorst(failures.map(failure => failure.state)) ?? (truncated ? "partial" : "ok");
-    if (state === "login_required") await task.handOff();
     emit({
       state,
       service: activitiesService,
@@ -480,12 +448,10 @@ async function run() {
       amount_unit: "unverified",
       pagination_semantics: "unverified",
       notes: activitiesNotes(),
-      space: task.spaceId,
-      new_space: newSpace,
     });
   } catch {
-    emit({ state: "browser_error", entry: activitiesEntry, space: task.spaceId, new_space: newSpace });
+    emit({ state: "browser_error", entry: activitiesEntry });
   }
 }
-try { await run(); }
-catch { emit({ state: "browser_error", space: input.space ?? null, new_space: false }); }
+
+await run();

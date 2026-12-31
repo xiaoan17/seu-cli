@@ -1,39 +1,29 @@
-# 登录链路冒烟清单
+# 原生登录验收
 
-发版前在装有 Ego Lite 的 macOS 上跑一遍。每步都给出命令和期望结果；任何一步不符就停下，不要继续往下跑。
-全程不提交任何业务表单（报修、请假、缴费都只在页面上由本人确认）。
+在仓库根目录构建和测试。下列专用窗口测试使用独立的随机存储区。持久化用例适用于 macOS 14 及以上版本。
 
-## 前置
+```sh
+go mod verify
+go vet ./...
+npm test
+SEU_TEST_PROFILE=1 go test -run TestNamedProfile -count=1 ./native
+SEU_TEST_WEBVIEW=1 go test -count=1 -v ./native
+```
 
-- Ego Lite 已安装并完成首次启动，`ego-browser` 在 `PATH` 或 `~/.local/bin` 下。
-- 已按 README 写入钥匙串凭据（仅 `--auto` 步骤需要）：
-  `security add-generic-password -U -s seu-sso -a '你的一卡通号' -w`
+1. 真实联调先执行 `session` 和 `session --service ehall`，分开记录状态。不要清理现有数据。
+2. 使用 `login --silent` 检查无交互复用。已有会话成功时返回 `reused: true`，不修改加密文件。跨进程和重新构建后复核。
+3. 需要时仅对缺失的服务启动一次交互认证，由本人在窗口里处理。遇到验证码、VPN、权限拒绝或异常跳转时停止自动重试。检查取消后已有会话仍在。
+4. 分别核对网络查询、课表、考试和成绩。对其他站点先运行查询，按需选择支持的 `--interactive`。禁止实际支付、提交报修、操作预约或提交评教。
+5. 在隔离测试账号检查临时窗口、普通退出、忘记设备、过期、并发和系统凭据库拒绝。不要将真实业务回执、Cookie、令牌、账号或认证链接写入测试日志。
 
-## 步骤
+## macOS 钥匙串与安装包
 
-| # | 命令 | 期望 |
-| --- | --- | --- |
-| 1 | `seu-cli --version` | 打印当前版本，退出码 0 |
-| 2 | `seu-cli doctor` | `ego_browser.state` 为 `discoverable`；出现 `campus_session` 字段；退出码 0 |
-| 3 | `seu-cli session`（未登录时） | `state` 为 `login_required` 或 `no_space`，不新建空间 |
-| 4 | `seu-cli login` | `state` 为 `login_pending` 并带 `space`；在打开的空间里手动完成登录 |
-| 5 | `seu-cli session` | `state` 为 `ok`，带 `where` 落点 |
-| 6 | `seu-cli balance` | `state` 为 `ok`，能读到余额 |
-| 7 | `seu-cli login --auto`（已登录时） | `state` 为 `ok` 且 `reused` 为真；不应再读钥匙串 |
-| 8 | `seu-cli logout` 后跑 `seu-cli balance` | 返回 `login_required` 并带 `space` |
-| 9 | `seu-cli login --auto` | `state` 为 `ok`；日志里不出现口令 |
-| 10 | `seu-cli balance --space <编号> --resume` | 复用第 9 步的空间，`state` 为 `ok` |
-| 11 | `SEU_CLI_SIGNON_SETTLE=1000 seu-cli session` | 正常返回；确认时限覆盖生效且不影响结论 |
-| 12 | `seu-cli logout --space <编号>` | `state` 为 `ok` 且带 `finished` |
-| 13 | `go test ./...` | 全绿 |
+`go test -run TestMac -count=1 ./native` 检查当前进程在访问模拟密钥期间的系统交互开关。模拟授权失败时应保留加密文件，且不启动校园登录。日常测试不要轮流用不同构建读取用户的真实密钥。升级测试应在专用测试账号中进行，分别核对相同签名、临时签名变化、拒绝授权和钥匙串锁定时的返回状态。
 
-## 需要人工确认的场景
+在 macOS 上运行下列命令可重新打包、检查二进制是否包含旧驱动、用临时目录离线安装本机 npm 包并校验文件。不会发布或修改全局安装。
 
-- **验证码**：门户偶尔要求验证码。出现 `captcha_required` 时，自动登录必须已经停下、不读钥匙串、不填表、不提交，并把空间交回给你。
-- **密码错误**：把钥匙串凭据改错再跑 `--auto`，应得到 `bad_credentials`，且**只提交一次**、不重试。
-- **归用户所有的空间**：`seu-cli logout` 不带 `--force` 时应报 `space_user_owned`，不误收。
-
-## 不做的事
-
-- 不在自动化测试里读真实钥匙串、不开真实浏览器空间（测试用假 `security` 与假 `ego-browser`）。
-- 不为了让某一步通过而放宽判定时限的缺省值（15000 / 3000 / 100）。
+```sh
+npm run pack:release
+node scripts/check-native.mjs
+(cd dist/release && shasum -a 256 -c SHA256SUMS)
+```

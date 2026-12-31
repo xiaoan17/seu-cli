@@ -64,23 +64,18 @@ func addPortal(root *cobra.Command, commands *registry) {
 		_, err := portalKeyword(args)
 		return err
 	}
-	var session sessionFlags
-	session.bind(cmd, "门户应用查询")
 	commands.add(group, cmd, "browser_session", "read", func(cmd *cobra.Command, args []string) (result, error) {
 		keyword, err := portalKeyword(args)
 		if err != nil {
 			return result{}, err
 		}
-		input := session.input(cmd)
+		input := browserInput(cmd)
 		input["url"], input["keyword"] = portalHomeURL, keyword
-		reply, err := callBrowser(cmd.Context(), campusBrowser+readPortalApps, input, 90*time.Second)
+		reply, err := callBrowser(cmd.Context(), "portal", input, 90*time.Second)
 		if err != nil {
 			return result{}, err
 		}
 		state := reply.state()
-		var newSpace bool
-		_ = json.Unmarshal(reply["new_space"], &newSpace)
-		delete(reply, "new_space")
 		if state != "ok" && state != "empty" {
 			return reply.result("ok", "empty"), nil
 		}
@@ -94,10 +89,6 @@ func addPortal(root *cobra.Command, commands *registry) {
 		}
 		if (state == "empty") != (len(services) == 0) {
 			return unverifiedPortal(keyword, "空列表标记与应用数量不一致。"), nil
-		}
-		// 只有本次新建的空间才收尾，用户已有的空间保持原样。
-		if newSpace {
-			finishLookup(cmd.Context(), reply)
 		}
 		report := object{
 			"state": state, "keyword": keyword, "count": len(services),

@@ -1,7 +1,6 @@
 // 校园卡充值页：只探测、只预填。
 // 边界（测试里有守卫）：不点提交按钮、不创建订单、不发起任何支付或圈存接口、不读会话票据。
 // 跳转链：vcard-app 首页 → 点「充值」→ 建行 H5（app.xiaoyuan.ccb.com）#/cardrecharge。
-const rechargeSpaceName = "东南大学校园卡充值";
 const campusEntry = "https://vcard-app.seu.edu.cn/plat/shouyeUser";
 const vcardOrigin = "https://vcard-app.seu.edu.cn";
 const paymentHost = "app.xiaoyuan.ccb.com";
@@ -94,7 +93,7 @@ async function signIn(page) {
   return true;
 }
 
-async function reachRechargePage(task, page) {
+async function reachRechargePage(page) {
   await open(page, campusEntry);
   let ready = false;
   for (let hop = 0; hop < 4; hop++) {
@@ -113,7 +112,7 @@ async function reachRechargePage(task, page) {
   } catch {
     return { state: "entry_unavailable" };
   }
-  const target = receipt?.popups?.[0] ? task.page(receipt.popups[0].label) : page;
+  const target = page;
   await target.waitForFunction(pageReady, undefined, { timeout: 45000 }).catch(() => {});
   await target.waitForFunction(balanceReady, undefined, { timeout: 20000 }).catch(() => {});
   if (await atLogin(target)) return { state: "login_required" };
@@ -122,28 +121,23 @@ async function reachRechargePage(task, page) {
     : { state: "page_unverified" };
 }
 
-async function run() {
-  const lookup = await lookupTask(rechargeSpaceName, "recharge_space_missing");
-  if (!lookup) return;
-  const { task, newSpace } = lookup;
-  const pages = await task.pages();
-  const first = pages[0] ?? await task.adopt((await task.tabs())[0].page);
-  const opened = await reachRechargePage(task, first);
+// Native entry
+async function run(first) {
+  const opened = await reachRechargePage(first);
   if (opened.state !== "ok") {
-    if (opened.state === "login_required") await task.handOff();
-    emit({ state: opened.state, space: task.spaceId, new_space: newSpace });
+    emit({ state: opened.state });
     return;
   }
   const page = opened.page;
   const view = await readPage(page);
   if (!view.ready || !view.balance) {
-    emit({ state: "page_unverified", space: task.spaceId, new_space: newSpace });
+    emit({ state: "page_unverified" });
     return;
   }
   const methods = view.methods.filter(item => item.visible)
     .map(item => ({ ...item, key: methodKey(item.label) }));
   const base = {
-    space: task.spaceId, new_space: newSpace, entry: campusEntry, payment_host: paymentHost,
+    entry: campusEntry, payment_host: paymentHost,
     card_balance: { amount: view.balance, unit: "元" },
     per_transaction_limit: view.limit ? { amount: view.limit, unit: "元" } : null,
     methods: methods.map(item => ({
@@ -186,15 +180,10 @@ async function run() {
     return;
   }
   // 页面交给本人：付款只能在手机上完成，这里不点提交按钮。
-  await task.handOff();
   emit({
     state: "page_ready", ...base, page: page.label, method: input.method,
     method_label: chosen[0].label, amount: after.amount || null,
   });
 }
 
-try {
-  await run();
-} catch (error) {
-  emit({ state: "browser_error", space: input.space, reason: error?.name ?? "error" });
-}
+await run(page);

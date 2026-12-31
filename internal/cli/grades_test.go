@@ -203,11 +203,7 @@ func TestGradesBrowserStates(t *testing.T) {
 
 // 脚本必须是纯只读：不点、不填、不提交、不发请求、不改 DOM。
 func TestGradesScriptIsReadOnly(t *testing.T) {
-	source, err := os.ReadFile(filepath.Join("browser", "grades.js"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(source)
+	text := readGradesScript()
 	for _, forbidden := range []string{
 		".click(", ".submit(", "fetch(", "XMLHttpRequest", ".value =", "innerHTML",
 		"setAttribute", ".fill(", ".press(", ".type(", ".selectOption(", ".check(", ".hover(",
@@ -317,7 +313,7 @@ console.log(JSON.stringify({
 `
 
 func TestGradesViewReadsTables(t *testing.T) {
-	result := surveyBrowserScript(t, readGradesScript, gradesViewScenario)
+	result := surveyBrowserScript(t, readGradesScript(), gradesViewScenario)
 	ok := object(result["ok"].(map[string]any))
 	if ok["state"] != "ok" || len(ok["notes"].([]any)) != 0 {
 		t.Fatal(ok)

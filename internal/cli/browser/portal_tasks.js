@@ -1,5 +1,4 @@
 
-const tasksSpace = "东南大学个人中心待办";
 const tasksOrigin = "https://todo.seu.edu.cn";
 const tasksPath = "/h5/pages/my/TodoList";
 const tasksUrl = tasksOrigin + tasksPath;
@@ -41,7 +40,7 @@ function tasksGate() {
 // 只认：同源 + 该路由 + 所选标签 + 这次页面自己发出的同源成功列表请求。
 // 每张卡片只读项目名、服务来源和显示时间；.card-btn 是「查看」操作入口而不是状态，
 // 不读它；也不读申请人、正文、链接或编号。未实际验证的字段一律省略。
-// 函数体自包含（Ego page.evaluate 不传闭包）。
+// 函数体自包含（page.evaluate 不传闭包）。
 function tasksView({ origin, path, wanted, baseline, listPath, params, emptyText, selector = ".pc-tab-item", active = "pc-tab-act" }) {
   if (location.origin !== origin) return { state: "origin_unverified" };
   if (location.pathname !== path) return { state: "route_unverified" };
@@ -174,46 +173,6 @@ async function readTasks(page, view, timeout = 12000) {
   return shapeTasks(view, settled);
 }
 
-// 选一个属于本任务空间的标签页；用户自己开的不相关标签页一律不碰。
-// 返回 null 表示无法确定唯一入口，由调用方给出 tasks_tab_ambiguous。
-async function tasksTarget(task, newSpace) {
-  const tabs = await task.tabs();
-  const serviceTabs = tabs.filter(tab => {
-    try {
-      const url = new URL(tab.url);
-      return url.origin === tasksOrigin || (url.protocol === "https:" && authHosts.includes(url.hostname));
-    } catch {
-      return false;
-    }
-  });
-  const blank = tabs.length === 1 && tabs[0].url === "about:blank";
-  // 新建空间的唯一初始标签是 chrome:，只在页面数也恰为 1 时接受。
-  const fresh = newSpace && tabs.length === 1 && (await task.pages()).length === 1;
-  let target = serviceTabs.length === 1 ? serviceTabs[0] : null;
-  if (!target && !serviceTabs.length && (blank || fresh)) target = tabs[0];
-  return target ? { tab: target, open: !serviceTabs.length } : null;
-}
-
-async function run() {
-  const lookup = await lookupTask(tasksSpace, "tasks_space_missing");
-  if (!lookup) return;
-  const { task, newSpace } = lookup;
-  try {
-    const chosen = await tasksTarget(task, newSpace);
-    if (!chosen) {
-      emit({ state: "tasks_tab_ambiguous", space: task.spaceId, new_space: newSpace });
-      return;
-    }
-    const page = chosen.tab.label ? task.page(chosen.tab.label) : await task.adopt(chosen.tab.page);
-    if (chosen.open) await open(page, tasksUrl);
-    const outcome = await readTasks(page, input.view);
-    if (outcome.state === "login_required") await task.handOff();
-    emit({ ...outcome, space: task.spaceId, new_space: newSpace });
-  } catch {
-    emit({ state: "browser_error", space: task.spaceId, new_space: newSpace });
-  }
-}
-
 // ---- 我的申请：单条办理状态 ------------------------------------------------
 
 // 正向详情只认学校 InfoPlus 的表单渲染页；签署类入口一律不点。
@@ -226,7 +185,7 @@ const appSelector = 'css=a[data-seu-cli-look="1"]';
 
 // 在已核验的首屏卡片里定位唯一一条匹配，并判定它的正向入口。
 // 只读卡片自身的 .name/.source 和 a.btn-look 的可见文本；href 只用于判别
-// 入口类型，不返回、不输出。函数体自包含（Ego page.evaluate 不传闭包）。
+// 入口类型，不返回、不输出。函数体自包含（page.evaluate 不传闭包）。
 function appMatch({ origin, path, name, source, esealOrigin, detailOrigin, route }) {
   if (location.origin !== origin) return { state: "origin_unverified" };
   if (location.pathname !== path) return { state: "route_unverified" };
@@ -304,7 +263,7 @@ async function settleApplicationDetail(page, options, timeout = 12000) {
   return last ?? { state: "detail_unverified" };
 }
 
-async function readApplication(task, page, name, source) {
+async function readApplication(page, name, source) {
   const list = await readTasks(page, "applications");
   if (list.state !== "ok") return list;
   if (list.scope !== "first_visible_page") return { state: "stale_unverified" };
@@ -326,26 +285,9 @@ async function readApplication(task, page, name, source) {
     }
     return match;
   }
-  const pending = page.waitForEvent("popup", { timeout: 10000 }).catch(() => null);
-  let receipt;
-  try {
-    receipt = await page.click(appSelector, { label: "查看申请详情" });
-  } finally {
-    await page.evaluate(appClear).catch(() => {});
-  }
-  // target=blank 实测会开新标签；没有弹窗时回落到当前标签页，由详情校验自己确认路由。
-  let opened = receipt?.popups?.[0] ? task.page(receipt.popups[0].label) : await pending;
-  if (!opened) {
-    const matching = (await task.tabs()).filter(tab => {
-      try {
-        const url = new URL(tab.url);
-        return tab.label && url.origin === appDetailOrigin && url.pathname === match.path &&
-          url.searchParams.get("task") === match.task;
-      } catch { return false; }
-    });
-    if (matching.length === 1) opened = task.page(matching[0].label);
-  }
-  const detail = opened ?? page;
+  await page.click(appSelector);
+  await page.evaluate(appClear).catch(() => {});
+  const detail = page;
   const outcome = await settleApplicationDetail(detail, {
     origin: appDetailOrigin, path: match.path, task: match.task, statuses: appStatuses,
   });
@@ -353,31 +295,10 @@ async function readApplication(task, page, name, source) {
   return { state: "ok", name, source, status: outcome.status, scope: "first_visible_page" };
 }
 
-async function runApplication() {
-  const lookup = await lookupTask(tasksSpace, "tasks_space_missing");
-  if (!lookup) return;
-  const { task, newSpace } = lookup;
-  try {
-    const chosen = await tasksTarget(task, newSpace);
-    if (!chosen) {
-      emit({ state: "tasks_tab_ambiguous", space: task.spaceId, new_space: newSpace });
-      return;
-    }
-    const page = chosen.tab.label ? task.page(chosen.tab.label) : await task.adopt(chosen.tab.page);
-    if (chosen.open) await open(page, tasksUrl);
-    const outcome = await readApplication(task, page, input.name, input.source);
-    if (outcome.state === "login_required") await task.handOff();
-    emit({ ...outcome, space: task.spaceId, new_space: newSpace });
-  } catch {
-    emit({ state: "browser_error", space: task.spaceId, new_space: newSpace });
-  }
+// Native entry
+if (await open(page, tasksUrl)) {
+  emit({state:"login_required"});
+  return;
 }
-
-// 「申请状态」入口复用本文件的读取函数并自带入口；其余调用仍是待办列表。
-if (input.entry === "application") {
-  try { await runApplication(); }
-  catch { emit({ state: "browser_error", space: input.space ?? null, new_space: false }); }
-} else {
-  try { await run(); }
-  catch { emit({ state: "browser_error", space: input.space ?? null, new_space: false }); }
-}
+emit(input.entry === "application" ? await readApplication(page, input.name, input.source)
+  : await readTasks(page, input.view));

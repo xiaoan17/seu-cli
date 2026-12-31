@@ -16,7 +16,6 @@ const classroomsBasePath = "/its/crb/back/api";
 const classroomsTreePath = "/building/booking/tree";
 const classroomsListPath = "/booking/classroom/list";
 const classroomsRoutePrefix = "/its/crb/front";
-const classroomsSpace = "东南大学教室查借";
 const classroomsService = "教室查借";
 const classroomsClock = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -29,7 +28,7 @@ const classroomsNotes = [
   "bookingOrderList 为 null 时按「该教室当日无占用记录」处理，并在 null_occupancy_rows 里报出这样的行数。",
 ];
 
-// 发一次页面自己的查询请求。函数体自包含（Ego page.evaluate 不传闭包）。
+// 发一次页面自己的查询请求。函数体自包含（page.evaluate 不传闭包）。
 async function classroomsCall({ origin, routePrefix, basePath, path, body }) {
   if (location.origin !== origin) return { state: "origin_unverified", href_origin: location.origin };
   if (!location.pathname.startsWith(routePrefix)) {
@@ -39,6 +38,7 @@ async function classroomsCall({ origin, routePrefix, basePath, path, body }) {
   try {
     response = await fetch(basePath + path, {
       method: "POST",
+      redirect: "manual",
       credentials: "include",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(body ?? {}),
@@ -46,6 +46,7 @@ async function classroomsCall({ origin, routePrefix, basePath, path, body }) {
   } catch {
     return { state: "request_failed", reason: "network" };
   }
+  if (response?.type === "opaqueredirect") return { state: "login_required", reason: "service_redirect" };
   const status = typeof response?.status === "number" ? response.status : null;
   let text = "";
   try { text = await response.text(); } catch { return { state: "request_failed", status }; }
@@ -299,28 +300,5 @@ async function readClassrooms(page, request) {
   return report;
 }
 
-async function run() {
-  const lookup = await lookupTask(classroomsSpace, "classrooms_space_missing");
-  if (!lookup) return;
-  const { task, newSpace } = lookup;
-  try {
-    const pages = await task.pages();
-    const page = pages[0] ?? await task.adopt((await task.tabs())[0].page);
-    const request = {
-      campus: input.campus ?? null,
-      building: input.building ?? null,
-      date: input.date ?? null,
-      seats: typeof input.seats === "number" ? input.seats : null,
-    };
-    if (!request.date) {
-      emit({ state: "date_unverified", space: task.spaceId, new_space: newSpace });
-      return;
-    }
-    const outcome = await readClassrooms(page, request);
-    emit({ ...outcome, space: task.spaceId, new_space: newSpace });
-  } catch {
-    emit({ state: "browser_error", space: task.spaceId, new_space: newSpace });
-  }
-}
-try { await run(); }
-catch { emit({ state: "browser_error", space: input.space ?? null, new_space: false }); }
+// Native entry
+emit(await readClassrooms(page, input));

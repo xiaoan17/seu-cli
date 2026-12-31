@@ -60,24 +60,19 @@ func addPortalApplication(group *cobra.Command, commands *registry) {
 		_, _, err := portalApplicationQuery(args[0], source)
 		return err
 	}
-	var session sessionFlags
-	session.bind(cmd, "个人中心申请")
 	commands.add(group, cmd, "browser_session", "read", func(cmd *cobra.Command, args []string) (result, error) {
 		name, wantedSource, err := portalApplicationQuery(args[0], source)
 		if err != nil {
 			return result{}, err
 		}
-		input := session.input(cmd)
+		input := browserInput(cmd)
 		// 入口标记只在共用脚本里选择「申请状态」入口，不携带任何地址。
 		input["entry"] = "application"
 		input["name"], input["source"] = name, wantedSource
-		reply, err := callBrowser(cmd.Context(), campusBrowser+readPortalTasks, input, 120*time.Second)
+		reply, err := callBrowser(cmd.Context(), "portal_tasks", input, 120*time.Second)
 		if err != nil {
 			return result{}, err
 		}
-		var newSpace bool
-		_ = json.Unmarshal(reply["new_space"], &newSpace)
-		delete(reply, "new_space")
 		unknown := unknownPortalApplicationKeys(reply)
 		switch reply.state() {
 		case "ok", "empty":
@@ -87,10 +82,6 @@ func addPortalApplication(group *cobra.Command, commands *registry) {
 			}
 			if err := verifyPortalApplication(reply, name, wantedSource); err != nil {
 				return result{}, err
-			}
-			// 只有本次新建的空间才收掉；登录交接等状态要把空间留给用户。
-			if newSpace {
-				finishLookup(cmd.Context(), reply)
 			}
 			return result{body: portalApplicationReport(reply, name, wantedSource)}, nil
 		}

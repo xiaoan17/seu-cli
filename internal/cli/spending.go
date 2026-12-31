@@ -38,7 +38,6 @@ type ledgerTotal struct {
 
 func addSpending(root *cobra.Command, commands *registry) {
 	cmd := &cobra.Command{Use: "spending", Short: "查询校园卡流水并统计消费", Args: cobra.NoArgs}
-	var session sessionFlags
 	days := 7
 	var from, to string
 	cmd.Flags().Var(decimalInt{&days}, "days", "查询最近 N 个自然日，包含今天，默认 7 天")
@@ -62,7 +61,6 @@ func addSpending(root *cobra.Command, commands *registry) {
 		}
 		return nil
 	}
-	session.bind(cmd, "校园卡流水查询")
 	commands.add(root, cmd, "browser_session", "read", func(cmd *cobra.Command, _ []string) (result, error) {
 		loc, err := time.LoadLocation(campusTimezone)
 		if err != nil {
@@ -79,17 +77,14 @@ func addSpending(root *cobra.Command, commands *registry) {
 			}
 			start, end = today.AddDate(0, 0, 1-days).Format(time.DateOnly), todayDate
 		}
-		input := session.input(cmd)
+		input := browserInput(cmd)
 		input["card_origin"] = cardOrigin
 		input["start"], input["end"], input["today"] = start, end, todayDate
 		input["yesterday"] = today.AddDate(0, 0, -1).Format(time.DateOnly)
-		reply, err := callBrowser(cmd.Context(), campusBrowser+readSpending, input, 120*time.Second)
+		reply, err := callBrowser(cmd.Context(), "spending", input, 120*time.Second)
 		if err != nil {
 			return result{}, err
 		}
-		var newSpace bool
-		_ = json.Unmarshal(reply["new_space"], &newSpace)
-		delete(reply, "new_space")
 		if reply.state() != "ok" {
 			return reply.result("ok"), nil
 		}
@@ -100,9 +95,6 @@ func addSpending(root *cobra.Command, commands *registry) {
 		report, err := summarizeSpending(rows)
 		if err != nil {
 			return result{}, err
-		}
-		if newSpace {
-			finishLookup(cmd.Context(), reply)
 		}
 		report["state"], report["source"], report["unit"] = "ok", "校园卡账单", "元"
 		report["period"] = object{"start": start, "end": end, "timezone": campusTimezone}

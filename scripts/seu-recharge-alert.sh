@@ -11,7 +11,6 @@
 set -uo pipefail
 
 THRESHOLD="${1:-20}"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLI="${SEU_CLI:-}"
 if [ -z "$CLI" ]; then
   if [ -x /opt/homebrew/bin/seu-cli ]; then
@@ -25,12 +24,8 @@ if [ -z "$CLI" ] || [ ! -x "$CLI" ]; then
   exit 2
 fi
 
-# 会话过期时用钥匙串凭据自动登录再重试；没有 seu-auto.sh 就直接跑原命令。
-if [ -x "$SCRIPT_DIR/seu-auto.sh" ]; then
-  out="$("$SCRIPT_DIR/seu-auto.sh" recharge alert --threshold "$THRESHOLD" 2>/dev/null)"
-else
-  out="$("$CLI" recharge alert --threshold "$THRESHOLD" 2>&1)"
-fi
+# 定时任务只读取现有登录态。
+out="$("$CLI" recharge alert --threshold "$THRESHOLD" 2>&1)"
 code=$?
 printf '%s\n' "$out"
 
