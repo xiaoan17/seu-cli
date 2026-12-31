@@ -60,18 +60,30 @@ func testProfileStep(name, step string) int {
 			c := mygo.Cookie{Name: "sample", Value: "fixture", Domain: "offline.invalid", Path: "/", Secure: true, HTTPOnly: true, SameSite: mygo.CookieSameSiteLax, Expires: time.Now().Add(10 * time.Minute)}
 			switch step {
 			case "write":
-				if err := s.Cookies.Set(c); err != nil || !profileStorage(s, step) {
+				// Attach the WebView before touching its cookie store, just as
+				// a login page would do when it receives a Set-Cookie header.
+				if !profileStorage(s, step) {
+					done <- false
+					return
+				}
+				if err := s.Cookies.Set(c); err != nil {
 					fmt.Fprintf(os.Stderr, "profile write failed (cookie error: %v)\n", err)
 					done <- false
 					return
 				}
 				// WKWebView commits website data asynchronously. Keep the fixture
 				// alive for a verification round trip, as in the real login flow.
-				time.Sleep(time.Second)
+				time.Sleep(6 * time.Second)
+				list, err := s.Cookies.List(mygo.CookieFilter{URL: "https://offline.invalid/"})
+				if err != nil || len(list) != 1 || list[0].Value != c.Value || list[0].Expires.IsZero() {
+					fmt.Fprintf(os.Stderr, "persistent cookie missing before exit: count=%d error=%v\n", len(list), err)
+					done <- false
+					return
+				}
 				done <- profileStorage(s, "read")
 			case "temporary", "read", "absent":
-				list, err := s.Cookies.List(mygo.CookieFilter{URL: "https://offline.invalid/"})
 				storageOK := profileStorage(s, step)
+				list, err := s.Cookies.List(mygo.CookieFilter{URL: "https://offline.invalid/"})
 				cookiesOK := err == nil && ((step != "read" && len(list) == 0) || (step == "read" && len(list) == 1 && list[0].Value == c.Value))
 				if !cookiesOK || !storageOK {
 					fmt.Fprintf(os.Stderr, "profile %s: cookies=%t count=%d localStorage=%t error=%v\n", step, cookiesOK, len(list), storageOK, err)

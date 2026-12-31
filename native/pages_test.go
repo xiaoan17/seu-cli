@@ -227,6 +227,13 @@ func testFlow(scenario string) int {
 		default:
 			target = "https://auth.seu.edu.cn/login"
 		}
+		// WebView2 matches LoadHTML against the document request, which
+		// omits the fragment. Restore the SPA route inside the offline page.
+		if base, fragment, ok := strings.Cut(target, "#"); ok {
+			route, _ := json.Marshal("#" + fragment)
+			html = `<script>history.replaceState(null,"",` + string(route) + `)</script>` + html
+			target = base
+		}
 		w.Page().LoadHTML(`<!doctype html><meta charset="utf-8">`+html, target)
 		return nil
 	}
