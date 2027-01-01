@@ -393,7 +393,7 @@ func (load pageLoader) readPage(ctx context.Context, site site, session *mygo.Se
 			}
 			unverified, unverifiedSince = "", time.Time{}
 
-			if text == "term_opening" || text == "term_switching" {
+			if text == "term_loading" || text == "term_opening" || text == "term_switching" {
 				// The application's own term dialog is being driven; wait for it.
 				if termSince.IsZero() {
 					termSince = time.Now()

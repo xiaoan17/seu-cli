@@ -74,7 +74,11 @@ function timetableSwitchTerm(wanted) {
   if (state.stage === "done") return "term_done";
   const $ = window.jQuery || window.$;
   if (!$) return "term_unavailable";
-  const target = timetableTerms().find(t => t.label === wanted);
+  const terms = timetableTerms();
+  // 学期列表是异步拉取的：还没到就等，不把它当成「没有这个学期」。
+  if (!terms.length) return "term_loading";
+  const norm = s => String(s || "").replace(/\s+/g, "");
+  const target = terms.find(t => norm(t.label) === norm(wanted));
   if (!target) return "term_not_found";
   const current = timetableCurrentTerm();
   const settled = !!(current && current.label === wanted && timetableGridReady());

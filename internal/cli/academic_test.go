@@ -177,6 +177,14 @@ document = {
   },
 };
 const wanted = "2026-2027学年 秋季";
+// 学期列表还没到：必须等待，不能报「没有这个学期」。
+window.currentAllXnxqs = [];
+const loading = timetableSwitchTerm(wanted);
+window.__seuTerm = undefined;
+window.currentAllXnxqs = [
+  { MC: "2026-2027学年 春季", DM: "20262" },
+  { MC: "2026-2027学年 秋季", DM: "20261" },
+];
 const steps = [timetableSwitchTerm(wanted)];
 dialog = true;
 steps.push(timetableSwitchTerm(wanted));
@@ -185,7 +193,7 @@ steps.push(timetableSwitchTerm(wanted), timetableSwitchTerm(wanted), timetableSw
 const again = timetableSwitchTerm(wanted);
 window.__seuTerm = undefined;
 const missing = timetableSwitchTerm("1999-2000学年 秋季");
-console.log(JSON.stringify({ steps, again, picked, missing, clicks: triggered.length }));
+console.log(JSON.stringify({ steps, again, picked, missing, clicks: triggered.length, loading }));
 `)
 	steps, _ := result["steps"].([]any)
 	want := []string{"term_opening", "term_switching", "term_switching", "term_switching", "term_done"}
@@ -197,7 +205,7 @@ console.log(JSON.stringify({ steps, again, picked, missing, clicks: triggered.le
 			t.Fatalf("step %d: %v", i, result)
 		}
 	}
-	if result["again"] != "term_done" || result["picked"] != "20261" || result["missing"] != "term_not_found" || result["clicks"] != float64(2) {
+	if result["again"] != "term_done" || result["picked"] != "20261" || result["missing"] != "term_not_found" || result["clicks"] != float64(2) || result["loading"] != "term_loading" {
 		t.Fatal(result)
 	}
 }
