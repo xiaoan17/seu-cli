@@ -24,7 +24,9 @@ func TestNamedProfile(t *testing.T) {
 	}
 	profile := fmt.Sprintf("seu-cli-test-%d", time.Now().UnixNano())
 	for _, step := range []string{"session", "promoted", "write", "temporary", "read", "clear", "absent"} {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		// The promotion step waits six seconds for the store and then polls
+		// for the commit, which is tight on a loaded runner.
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		cmd := exec.CommandContext(ctx, exe)
 		cmd.Stderr = os.Stderr
 		cmd.Env = append(os.Environ(), "SEU_TEST_PROFILE_ID="+profile, "SEU_TEST_PROFILE_STEP="+step)

@@ -95,7 +95,10 @@ func TestCombinedBalance(t *testing.T) {
 
 func testFlow(scenario string) int {
 	name, variant, _ := strings.Cut(scenario, "-")
-	ctx, cancel := context.WithTimeout(context.Background(), 18*time.Second)
+	// A flow needs about seven seconds on a developer machine and can take
+	// several times that on a loaded CI runner, where a WebView cold start
+	// alone is slow. Keep this below the parent's budget in smoke_test.go.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	input := result{"url": "https://" + destinations[name][0] + "/"}
 	expected := "login_required"

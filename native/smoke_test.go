@@ -42,7 +42,8 @@ func TestMain(m *testing.M) {
 		}
 		actions = append(actions, "flow.finance-token", "flow.sports-token", "flow.library-empty", "flow.certificate_types-menu", "flow.spending-empty", "flow.recharge-status")
 		for _, action := range actions {
-			ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+			// Above every child budget below, with room for process startup.
+			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			cmd := exec.CommandContext(ctx, exe)
 			cmd.Env = append(os.Environ(), "SEU_TEST_ACTION="+action, "SEU_TEST_WEBVIEW_PROFILE="+name)
 			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
