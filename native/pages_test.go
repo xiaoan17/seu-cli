@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -27,8 +28,15 @@ func TestNativeSurface(t *testing.T) {
 			Authentication string
 		}
 	}
-	if json.Unmarshal(out.Bytes(), &schema) != nil || len(schema.Commands) != 61 {
-		t.Fatal("incomplete command surface")
+	// The manifest is the single source of truth. A literal here went stale
+	// when wiki was added, and scripts/check-native.mjs drifted with it, which
+	// only showed up in the release workflow after the tag was pushed.
+	if json.Unmarshal(out.Bytes(), &schema) != nil {
+		t.Fatal(errs.String())
+	}
+	want := len(strings.Split(strings.TrimSpace(commandManifest), "\n"))
+	if len(schema.Commands) != want {
+		t.Fatalf("schema lists %d commands, manifest lists %d", len(schema.Commands), want)
 	}
 	var got []string
 	for _, cmd := range schema.Commands {
@@ -48,6 +56,48 @@ func TestNativeSurface(t *testing.T) {
 			t.Errorf("missing %s", name)
 		}
 	}
+}
+
+// The skill ships with the npm package and is what an agent reads. A command
+// group missing from its route table is invisible to every agent that relies
+// on it, so the table is checked against the same manifest. Sub-commands are
+// not required: the table writes groups in short form (network ... service /
+// config) and tells the reader to ask `seu-cli schema` for the rest.
+func TestSkillDocumentsEveryCommand(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("..", "skill", "seu-cli", "references", "commands.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes := routeTable(t, string(source))
+	groups := map[string]bool{}
+	for _, name := range strings.Split(strings.TrimSpace(commandManifest), "\n") {
+		groups[strings.Fields(name)[0]] = true
+	}
+	for group := range groups {
+		// `schema` documents itself.
+		if group == "schema" {
+			continue
+		}
+		if !strings.Contains(routes, "`"+group+" ") && !strings.Contains(routes, "`"+group+"`") &&
+			!strings.Contains(routes, "`"+group+" [") {
+			t.Errorf("skill route table has no entry for the %q command group", group)
+		}
+	}
+}
+
+// routeTable returns the 路由全表 section only. A group named anywhere else in
+// the file, in 常用参数 for instance, is not a route and must not satisfy this.
+func routeTable(t *testing.T, source string) string {
+	t.Helper()
+	_, rest, found := strings.Cut(source, "## 路由全表")
+	if !found {
+		t.Fatal("commands.md has no 路由全表 section")
+	}
+	table, _, found := strings.Cut(rest, "\n## ")
+	if !found {
+		t.Fatal("路由全表 is the last section; its end cannot be found")
+	}
+	return table
 }
 
 func TestPageRules(t *testing.T) {

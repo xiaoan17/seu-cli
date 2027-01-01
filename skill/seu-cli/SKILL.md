@@ -45,6 +45,7 @@ description: "用本机 seu-cli 只读查询东南大学校园服务：校园卡
 | 门户应用、待办、申请进度 | `seu-cli portal apps` / `portal tasks` / `portal application` |
 | 校历、接驳车 | `seu-cli campus calendar` / `seu-cli campus shuttle` |
 | 公开通知与讲座 | `seu-cli notices digest --category 讲座` |
+| 校园动态、热点 | `seu-cli wiki latest` / `wiki search` / `wiki hot` / `wiki story` |
 
 完整路由与常用参数见 `references/commands.md`。
 

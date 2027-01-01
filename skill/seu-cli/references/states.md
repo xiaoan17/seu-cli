@@ -23,6 +23,7 @@
 | `browser_timeout` | 等待超时 | 检查网络 |
 | `browser_error` | 页面操作失败 | 检查 WebView 和认证状态 |
 | `catalog_unavailable` | `services --live` 读不到工作台 | **不是「没有服务」**；看 `reason` / `requires`，按 `fallback`（`seu-cli services`）读静态登记目录；`retryable` 为假时不要重试 |
+| `wiki_unavailable` | 读不到 SEU Wiki | **不是「没有动态」**；看 `reason`：`rate_limited` 按 `Retry-After` 等后重试，`service_unavailable` / `network_error` 稍后重试一次，`invalid_request` / `not_found` / `unreadable_reply` 不重试，直接报告 |
 | `error` | 命令内部错误 | 看 `message` |
 
 ## 教务视图核验不过

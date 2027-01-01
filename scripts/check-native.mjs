@@ -6,6 +6,12 @@ import { join } from "node:path";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+// The command surface is asserted by native/pages_test.go against its own
+// manifest; a literal here went stale when wiki was added. Read the same
+// manifest so this check cannot drift from it.
+const manifest = readFileSync(join(root, "native", "pages_test.go"), "utf8")
+  .match(/const commandManifest = `([\s\S]*?)`/)[1]
+  .trim().split("\n").length;
 for (const dep of Object.keys(pkg.optionalDependencies)) {
   const key = dep.slice(pkg.name.length + 1);
   const exe = key.startsWith("win32-") ? "seu-cli.exe" : "seu-cli";
@@ -32,7 +38,7 @@ for (const dep of Object.keys(pkg.optionalDependencies)) {
     assert.equal(run("--version").trim(), "seu-cli " + pkg.version);
     assert.equal(JSON.parse(run("doctor")).backend, "mygo");
     assert.equal(JSON.parse(run("doctor")).credential_store, "not_used");
-    assert.equal(JSON.parse(run("schema")).commands.length, 57);
+    assert.equal(JSON.parse(run("schema")).commands.length, manifest);
     assert.equal(JSON.parse(run("list")).count, 20);
   }
   console.log("verified", key);
@@ -53,7 +59,7 @@ try {
   const run = (...args) => execFileSync(installed, args, {cwd: staging, encoding:"utf8"});
   assert.equal(run("--version").trim(), "seu-cli " + pkg.version);
   assert.equal(JSON.parse(run("doctor")).backend, "mygo");
-  assert.equal(JSON.parse(run("schema")).commands.length, 57);
+  assert.equal(JSON.parse(run("schema")).commands.length, manifest);
   assert.equal(JSON.parse(run("list")).count, 20);
   assert.match(readFileSync(join(modules, pkg.name, "skill", "seu-cli", "SKILL.md"), "utf8"), /seu-cli/);
   assert.match(readFileSync(join(modules, platformName, "THIRD_PARTY_NOTICES.txt"), "utf8"), /github\.com\/egoist\/mygo@/);

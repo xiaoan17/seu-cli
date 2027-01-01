@@ -25,6 +25,9 @@
 | 「这周有什么讲座」 | `seu-cli notices digest --category 讲座` | 分类词表固定；`parse_empty` 不等于没有通知 |
 | 「最近学校发了什么通知」 | `seu-cli notices digest --days 7` | 只想读本地已同步的用 `notices list --days 30` |
 | 「校历在哪 / 接驳车怎么坐」 | `seu-cli campus calendar` / `seu-cli campus shuttle` | 接驳车只给官方入口，不给实时班次 |
+| 「今天学校发生了什么 / 最近有什么新消息」 | `seu-cli wiki latest` | 近一周加 `--window 7d`；只看某类加 `--category` |
+| 「某个部门或活动最近有什么」 | `seu-cli wiki search <关键词>` | 关键词 2 到 200 个字符；只搜最近 7 天 |
+| 「现在大家都在讨论什么 / 某个热点的来龙去脉」 | `seu-cli wiki hot` | 追问用 `wiki story <story_id>`，ID 取自 `hot` 的结果 |
 | 「这个 CLI 能干什么」 | `seu-cli list`、`seu-cli catalog` | `catalog` 里的 `cli_read` / `form_seen` / `entry_seen` 表示验证程度 |
 
 ## 常见后续动作
