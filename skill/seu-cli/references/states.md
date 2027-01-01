@@ -18,12 +18,39 @@
 | `login_required` | 当前服务需要认证 | 见 `login.md` |
 | `session_busy` | 其他命令占用会话 | 等待其正常结束 |
 | `navigation_blocked` | 跳转被阻止 | 不关闭安全检查 |
-| `keychain_authorization_required` | macOS 要求用户授权当前程序访问业务密钥 | 停止自动重试。由本人核对程序来源后在系统窗口授权，不要索取密码或清理设备 |
-| `credential_store_unavailable` | 无法访问凭据库 | 检查本机系统授权 |
+| `profile_clear_failed` | 清除窗口数据失败 | 不要假定已退出，检查 WebView 后再操作 |
+| `session_storage_error` | 无法访问会话目录 | 检查本地配置目录权限 |
 | `browser_timeout` | 等待超时 | 检查网络 |
 | `browser_error` | 页面操作失败 | 检查 WebView 和认证状态 |
 | `catalog_unavailable` | `services --live` 读不到工作台 | **不是「没有服务」**；看 `reason` / `requires`，按 `fallback`（`seu-cli services`）读静态登记目录；`retryable` 为假时不要重试 |
 | `error` | 命令内部错误 | 看 `message` |
+
+## 教务视图核验不过
+
+课表、考试等教务视图只认实测过的页面证据。核验不过时返回下面的具体状态，**不是「没有数据」**，也不要重试：
+
+| state | 含义 |
+| --- | --- |
+| `origin_unverified` / `route_unverified` | 页面不在预期的站点或入口路径 |
+| `term_unverified` | 读不到唯一可见的学期控件 |
+| `exams_data_unverified` / `empty_unverified` | 页面没有完成对应的列表请求 |
+| `exams_table_unverified` / `exams_rows_unverified` | 表格或行结构与实测不符 |
+| `timetable_entry_unverified` | 入口页没有唯一可见的「课表查看」链接 |
+| `timetable_table_unverified` / `timetable_rows_unverified` | 详情表或行结构与实测不符 |
+
+`exams` 返回 `empty: true` 才是服务端声明的「本学期没有考试」。
+
+`timetable_term_not_open`：页面自己声明当前学期课表暂未开放查询，**不是读取失败也不是核验不过**；等开放后重查，或用 `academic timetable --term` 查其他学期。
+
+| state | 含义 | 处理 |
+| --- | --- | --- |
+| `term_not_found` | `--term` 写的学期不在页面学期列表里 | 用页面学期列表里的精确文案重试 |
+| `term_unavailable` | 页面没有可用的学期切换控件 | 不要重试，直接报告 |
+| `term_switch_timeout` | 切学期后页面迟迟没有就绪 | 检查网络后再试一次 |
+
+`academic timetable` 成功时回传 `term`（`year` + `season`），并保证它就是 `--term` 请求的那个学期。
+
+站点把链接或跳转写成明文 `http` 时，CLI 会取消该次导航，只在同一主机上改用 `https` 重放；主机不在本次命令的目的地名单内、带用户信息或带端口的一律拒绝并返回 `navigation_blocked`。
 
 ## 「没有数据」与「没读出来」
 

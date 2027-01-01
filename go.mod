@@ -3,7 +3,6 @@ module github.com/xiaoan17/seu-cli
 go 1.27.3
 
 require (
-	github.com/ebitengine/purego v0.11.1
 	github.com/egoist/mygo v1.0.0-beta.19
 	github.com/gofrs/flock v0.13.2
 	github.com/spf13/cobra v1.10.2
@@ -15,6 +14,7 @@ require (
 
 require (
 	github.com/cloudflare/circl v1.6.2 // indirect
+	github.com/ebitengine/purego v0.11.1 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	golang.org/x/crypto v0.57.0 // indirect
 	golang.org/x/image v0.46.0 // indirect

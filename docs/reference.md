@@ -43,7 +43,7 @@ Linux 的桌面环境、WebKitGTK和校园登录步骤见 [Linux 网页业务指
 | 校园网连接 | `seu-cli network login/logout/status/doctor [--interface NAME]` | 网关认证、指定网卡诊断与状态复核 |
 | 校园网后台重连 | `seu-cli network service start/stop/status`、`seu-cli network config auto-login [on|off]` | systemd 用户服务、macOS LaunchAgent 或 Windows 任务计划 |
 | 报修 | `seu-cli repair history --status 办理中` | 「我的诉求」中指定状态的报修记录 |
-| 研究生课表和考试 | `seu-cli academic timetable`、`seu-cli academic exams` | 当前学期本人可见的课表和考试信息 |
+| 研究生课表和考试 | `seu-cli academic timetable`、`seu-cli academic exams` | 当前学期本人可见的课表和考试信息；课表可用 `--term "2026-2027学年 秋季"` 查指定学期 |
 | 研究生证明 | `seu-cli academic certificate-types` | 当前研究生账号在官方页面可选的证明类型 |
 | 学位进度和校盲评阅书 | `seu-cli academic degree-progress`、`seu-cli academic blind-review` | 官方入口和办理指引 |
 | 素养讲座 | `seu-cli academic lectures --days 30 --limit 10` | 教务处和研究生院公开讲座公告，按发布日期筛选 |
@@ -259,7 +259,7 @@ seu-cli notices list --days 30              # 读本地已同步的通知，不�
 
 ## 原生登录与会话
 
-日常直接运行查询。校园网自助和研究生教务分别保存加密业务会话，凭据库保护密钥。普通会话按学校的 Cookie 到期时间和服务端在线验证结果复用，满 24 小时不会强制重登。没有标注到期时间的 Cookie 也必须通过在线验证。查询和在线复核使用隔离窗口，网络错误不自动触发认证。
+校园网自助和教务沿用同一份专用 WebView 数据，分别在线验证。直接查询时只在明确收到登录提示后尝试一次静默单点登录。若仍需本人认证，返回 `login_required`，不弹出窗口。
 
 | 命令 | 行为 |
 | --- | --- |
@@ -269,23 +269,23 @@ seu-cli notices list --days 30              # 读本地已同步的通知，不�
 | `seu-cli login --silent` | 尝试已有会话或单点登录，不显示认证窗口，可叠加服务参数 |
 | `seu-cli session --service ehall` | 在线检查教务业务会话，不输出个人信息。省略服务参数时检查校园网自助 |
 | `seu-cli portal apps --interactive` | 在需要统一认证时显示专用窗口，其他支持此参数的业务也可使用 |
-| `seu-cli logout --service ehall` | 删除本机教务业务会话和密钥，保留专用窗口数据 |
-| `seu-cli logout --forget-device` | 删除校园网自助业务会话，并清空所有站点的共享窗口数据，独立的教务业务会话仍保留 |
+| `seu-cli logout --service ehall` | 清除教务主机的 Cookie，暂停该服务的静默恢复，保留统一认证状态 |
+| `seu-cli logout --forget-device` | 清除专用 WebView 的全部站点数据，两站均须重新执行普通登录 |
 
-门户、校园卡、财务和场馆等网页业务沿用本机专用 WebView。站点 Cookie、localStorage 和设备标记由系统 WebView 管理，保存期限取决于站点和操作系统。用户关闭窗口后，站点仅为本次会话签发的凭据可能失效。不要在公用设备上保留登录状态。必须换账号时先清除两个业务会话和共享窗口数据。清除本地数据不会撤销服务器上的设备登记。
+站点 Cookie、localStorage 和设备标记由系统 WebView 管理。学校发的会话型 Cookie 原本随进程退出失效，登录成功时 CLI 会把它们留在专用存储区内 8 小时，所以关掉程序后再次查询仍可直接复用；超过这段时间、服务端提前失效或被 `--forget-device` 清空后，`login --silent` 不会恢复该服务，请本人执行普通 `login`。保留成功时返回 `promotion: kept` 与 `promoted_cookies`，保留失败时返回 `promotion: failed` 与 `reuse: false`，表示这次登录成功但下次仍需认证。换账号时可用 `logout --forget-device` 清空整个专用窗口的数据，这不会撤销学校的设备登记。
 
-`login --temporary` 使用临时认证窗口。已有可用会话继续复用，不改变其有效期。通过临时窗口新保存的业务会话最多复用 24 小时。认证、验证码和设备信任由本人处理。不要在聊天中索取或粘贴密码、Cookie、验证码或票据。遇到 `login_required` 时按命令类型选择认证方式，`session` 的结果不能代表所有业务。遇到 VPN 网关先确认网络。网关连接命令 `network login` 单独管理网络连接凭据。
+`login --temporary` 仅在临时窗口验证本次登录，不给后续命令留下可复用的会话。由本人处理密码、验证码和设备信任，不要在聊天中传递这些信息。网关命令 `network login` 单独管理网络连接凭据。
 
-macOS 上，日常查询、`session` 和 `login --silent` 会在读取 CLI 业务会话密钥时禁止钥匙串弹窗。若系统要求授权，命令会返回 `keychain_authorization_required`。此时先核对程序来源和路径，再用同一份程序执行相应的 `login`，只在 macOS 系统对话框里授权。使用临时签名的程序升级后可能再次要求授权。拒绝读取会保留已有的加密会话，无需清除设备或重置校园密码。
+开发版使用 MyGO 专用 WebView 管理站点数据。CLI 不再访问系统钥匙串。登录成功后，CLI 把这次会话的 Cookie 留在专用 WebView 存储区内 8 小时，只限学校自己的域 `seu.edu.cn` 及其子域（含统一认证发在域上的票据 Cookie），未设置 SameSite 的 Cookie 按 Lax 写回；Cookie 不离开该存储区，也不写入系统凭据库，学校自己带过期时间的 Cookie 不改动。站点把链接或跳转写成明文 http 时，CLI 取消该次导航，只在同一主机上改用 https 重放。旧版加密文件及钥匙串条目保留原样，退出或忘记设备也不会清理它们。升级后若专用窗口没有有效登录态，需要本人重新认证。
 
-默认 `doctor` 不访问凭据库。可选的 `doctor --probe` 会在隔离窗口渲染离线页，并使用独立的随机测试条目验证系统凭据库的写入、读取和删除。系统可能弹出授权提示。诊断不会访问校园站点。
+`doctor --probe` 在临时窗口加载离线页检查渲染，不访问校园站点或凭据库。
 
 ### 常见状态码
 
 | state | 处理 |
 | --- | --- |
 | `session_busy` | 等正在使用专用窗口的命令结束 |
-| `credential_store_unavailable` | 检查系统凭据库是否可访问，不要删除会话重试 |
+| `session_storage_error` | 检查本地配置目录权限 |
 | `navigation_blocked` | 页面跳转超出允许范围，停止并核对站点 |
 | `webview_unavailable` | 用 doctor 检查运行时和桌面环境 |
 | `browser_timeout` | 页面等待超时，检查网络，保留已有会话 |

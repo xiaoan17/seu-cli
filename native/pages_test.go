@@ -336,3 +336,24 @@ const call = async op => {assert.equal(op, "signin"); count++; current = {login:
 		t.Fatalf("sign-in after navigation: %v %s", err, out)
 	}
 }
+
+func TestUpgradedPage(t *testing.T) {
+	hosts := []string{"i.seu.edu.cn", "vcard-app.seu.edu.cn"}
+	if got := upgradedPage("http://vcard-app.seu.edu.cn/campus-card-pc/campusCard?x=1#top", hosts); got != "https://vcard-app.seu.edu.cn/campus-card-pc/campusCard?x=1#top" {
+		t.Fatalf("plaintext link not followed over TLS: %s", got)
+	}
+	for _, bad := range []string{
+		"https://vcard-app.seu.edu.cn/",
+		"http://user@vcard-app.seu.edu.cn/",
+		"http://vcard-app.seu.edu.cn:8080/",
+		"http://evil.example.com/",
+		"http://vcard-app.seu.edu.cn.evil.com/",
+		"http://auth.seu.edu.cn/login",
+		"javascript:alert(1)",
+		"",
+	} {
+		if upgradedPage(bad, hosts) != "" {
+			t.Fatalf("accepted %q", bad)
+		}
+	}
+}

@@ -4,77 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/xiaoan17/seu-cli/internal/cli"
 )
-
-func educationCookie() mygo.Cookie {
-	c := sample()
-	c.Domain = ehall.host
-	c.Path = "/gsapp"
-	c.Value = "synthetic-edu-only"
-	return c
-}
-
-func TestMultiServiceIsolation(t *testing.T) {
-	net := testStore(t)
-	edu := store{site: ehall, dir: net.dir, keys: &memoryKeys{}}
-	login := func(_ context.Context, action string, cookies []mygo.Cookie) webResult {
-		if action != "all.login" || len(cookies) != 0 {
-			t.Fatal("unexpected session")
-		}
-		sso := sample()
-		sso.Domain = "auth.seu.edu.cn"
-		sso.Path = "/"
-		return webResult{state("ok"), []mygo.Cookie{sample(), sso, educationCookie()}}
-	}
-	ctx := context.Background()
-	if loginBoth(ctx, net, edu, login)["state"] != "ok" {
-		t.Fatal("login")
-	}
-	for _, s := range []store{net, edu} {
-		cookies, err := s.load(time.Now())
-		if err != nil || len(cookies) != 1 || cookies[0].Domain != s.site.host {
-			t.Fatal("cross-site leakage")
-		}
-	}
-	if bytes.Equal(net.keys.(*memoryKeys).data, edu.keys.(*memoryKeys).data) {
-		t.Fatal("shared encryption key")
-	}
-	original, err := os.ReadFile(filepath.Join(net.dir, network.fileName()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	box, err := net.box(false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := box.Open(nil, nil, original, ehall.scope()); err == nil {
-		t.Fatal("wrong service accepted")
-	}
-	if err := edu.erase(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := net.load(time.Now()); err != nil {
-		t.Fatal("logout removed other service")
-	}
-	failed := func(context.Context, string, []mygo.Cookie) webResult {
-		return webResult{state("ok"), []mygo.Cookie{sample()}}
-	}
-	if loginBoth(ctx, net, edu, failed)["state"] != "session_unverified" {
-		t.Fatal("missing second site")
-	}
-	after, err := os.ReadFile(filepath.Join(net.dir, network.fileName()))
-	if err != nil || !bytes.Equal(original, after) {
-		t.Fatal("failed login replaced session")
-	}
-}
 
 func TestAcademicGuards(t *testing.T) {
 	for _, raw := range []string{network.entry(), network.origin() + network.home, "https://ehall.seu.edu.cn.evil.test/gsapp/", "https://res.seu.edu.cn/", "https://ehall.seu.edu.cn/misc", "http://ehall.seu.edu.cn" + ehall.home} {
@@ -86,7 +20,7 @@ func TestAcademicGuards(t *testing.T) {
 		t.Fatal("ehall URL policy")
 	}
 	for _, raw := range []string{`{"state":"ok","entry":"https://other"}`, `{"state":"ok","space":1}`, `{"state":"ok","scope":"current_term","term":{"year":"2026-2027","season":"秋季"},"empty":true,"exams":[],"token":"test"}`} {
-		if cli.NativeAcademicReport("exams", raw)["state"] == "ok" {
+		if cli.NativeAcademicReport("exams", raw, "")["state"] == "ok" {
 			t.Fatal("unverified exam data")
 		}
 	}
@@ -138,6 +72,27 @@ func educationFixture(action string) string {
 	return head + `<a class="j-row-edit">课表查看</a>`
 }
 
+func TestTimetableScriptGuards(t *testing.T) {
+	first, second := academicScript("timetable", false, ""), academicScript("timetable", true, "")
+	for _, script := range []string{first, second} {
+		for _, want := range []string{"timetableTermClosed()", `"timetable_term_not_open"`, "timetableDetailView("} {
+			if !strings.Contains(script, want) {
+				t.Fatalf("timetable script lacks %q", want)
+			}
+		}
+	}
+	// Only the first pass clicks the row action; the second one reads the
+	// detail. The module itself triggers two clicks of its own.
+	if strings.Count(first, `trigger("click")`) != strings.Count(second, `trigger("click")`)+1 {
+		t.Fatal("the row click belongs to the first pass only")
+	}
+	for _, report := range []string{"probe", "exams", "grades"} {
+		if strings.Contains(academicScript(report, false, ""), "timetable_term_not_open") {
+			t.Fatalf("%s must not report the term state", report)
+		}
+	}
+}
+
 func TestCallbackUpgrade(t *testing.T) {
 	for _, route := range []string{ehall.home, "/new/index.html", "/index.html"} {
 		plain := "http://" + ehall.host + route
@@ -155,34 +110,31 @@ func TestCallbackUpgrade(t *testing.T) {
 			t.Fatal("accepted invalid callback")
 		}
 	}
+	// The single sign-on also hands the ticket to the service page itself.
+	onHome := "http://" + ehall.host + ehall.home + "?ticket=sample"
+	if got := upgradeCallback(onHome); got != "https"+strings.TrimPrefix(onHome, "http") || !ehall.allowed(got, true) {
+		t.Fatalf("ticket on the service page not upgraded: %s", got)
+	}
+	for _, bad := range []string{onHome + "&ticket=second", onHome + "&to=elsewhere", "http://" + ehall.host + ehall.home + "?ticket=", "http://" + ehall.host + "/gsapp/other/index.do?ticket=sample", "http://" + ehall.host + "/new/index.html?service=" + ehall.origin() + ehall.home + "&ticket=sample"} {
+		if upgradeCallback(bad) != "" {
+			t.Fatal("accepted invalid callback: " + bad)
+		}
+	}
 }
 
-func TestReusePreservesExpiry(t *testing.T) {
-	s := testStore(t)
-	unlock, err := s.lock(true)
-	if err != nil {
-		t.Fatal(err)
+func TestTimetableScriptSwitchesTheRequestedTerm(t *testing.T) {
+	const term = "2026-2027学年 秋季"
+	withTerm := academicScript("timetable", false, term)
+	if !strings.Contains(withTerm, `timetableSwitchTerm("2026-2027学年 秋季")`) || !strings.Contains(withTerm, `if(step!=="term_done") return step;`) {
+		t.Fatal("the requested term is not switched")
 	}
-	if err = s.save(record{Saved: time.Now().Add(-48 * time.Hour), Cookies: []mygo.Cookie{sample()}}); err != nil {
-		t.Fatal(err)
+	switchAt, closedAt := strings.Index(withTerm, "const step=timetableSwitchTerm("), strings.Index(withTerm, "if(timetableTermClosed())")
+	if switchAt < 0 || closedAt < 0 || switchAt > closedAt {
+		t.Fatal("the term must be switched before the open check")
 	}
-	unlock()
-	path := filepath.Join(s.dir, s.site.fileName())
-	old, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	web := func(_ context.Context, action string, cookies []mygo.Cookie) webResult {
-		if action != "login" || len(cookies) != 1 {
-			t.Fatal("saved session skipped")
+	for _, script := range []string{academicScript("timetable", false, ""), academicScript("timetable", true, ""), academicScript("probe", false, term), academicScript("exams", false, term), academicScript("grades", false, term)} {
+		if strings.Contains(script, "const step=timetableSwitchTerm(") {
+			t.Fatal("only an explicit timetable term switches the term")
 		}
-		return webResult{result{"state": "ok", "reused": true}, cookies}
-	}
-	if operate(context.Background(), "login", s, web)["reused"] != true {
-		t.Fatal("not reused")
-	}
-	fresh, err := os.ReadFile(path)
-	if err != nil || !bytes.Equal(fresh, old) {
-		t.Fatal("saved session changed")
 	}
 }

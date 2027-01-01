@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/url"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -47,6 +46,24 @@ func allowedPage(raw string, hosts []string) bool {
 	return e == nil && u.User == nil && u.Scheme == "https" && u.Opaque == "" && slices.Contains(hosts, u.Host)
 }
 
+// upgradedPage returns the HTTPS twin of a plaintext URL of an allowed host.
+// The sites sometimes write a link or a redirect as http, and following it
+// would send the request, and the session it carries, in the clear. Only the
+// scheme changes: a user, a port or a host outside the program's own
+// destinations is refused.
+func upgradedPage(raw string, hosts []string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "http" || u.User != nil || u.Opaque != "" || u.Port() != "" {
+		return ""
+	}
+	u.Scheme = "https"
+	secure := u.String()
+	if !allowedPage(secure, hosts) {
+		return ""
+	}
+	return secure
+}
+
 func runPages(ctx context.Context, name string, input result, timeout time.Duration) result {
 	if len(destinations[name]) == 0 || cli.PageProgram(name) == "" {
 		return state("unsupported")
@@ -57,30 +74,18 @@ func runPages(ctx context.Context, name string, input result, timeout time.Durat
 	if !desktop() || !mygo.WebViewAvailable() {
 		return state("webview_unavailable")
 	}
-	var netCookies, eduCookies []mygo.Cookie
-	var networkReport result
+	var dir string
 	if name != "campus_info" {
-		dir, err := os.UserConfigDir()
+		var unlock func()
+		var err error
+		dir, unlock, err = lockDevice()
 		if err != nil {
-			return failure(errStorage)
-		}
-		storage := func(target site) store { return serviceStore(dir, target, false) }
-		net := storage(network)
-		unlock, err := net.lock(true)
-		if err != nil {
-			return failure(err)
+			return state(err.Error())
 		}
 		defer unlock()
-		if name == "balances" && input["account"] == "all" {
-			netCookies, err = net.load(time.Now())
-			if err != nil {
-				networkReport = failure(err)
-			}
-		}
 		if name == "certificate_types" {
-			eduCookies, err = storage(ehall).load(time.Now())
-			if err != nil {
-				return failure(err)
+			if blocked := ehall.blocked(dir); blocked != nil {
+				return blocked
 			}
 		}
 	}
@@ -91,20 +96,23 @@ func runPages(ctx context.Context, name string, input result, timeout time.Durat
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	return runDesktop(ctx, interactive, func() result {
-		if len(netCookies) > 0 {
-			networkReport = pageLoader(loadPage).visit(ctx, "balance", netCookies, "").body
+		if name == "campus_info" {
+			return drive(ctx, name, input, mygo.NewEphemeralSession(), loadPage)
 		}
-		var session *mygo.Session
-		if name == "campus_info" || name == "certificate_types" {
-			session = mygo.NewEphemeralSession()
-			for _, cookie := range eduCookies {
-				if session.Cookies.Set(cookie) != nil {
-					return state("cookie_restore_failed")
-				}
+		session := deviceProfile.session()
+		var networkReport result
+		if name == "balances" && input["account"] == "all" {
+			networkReport = network.blocked(dir)
+			if networkReport == nil {
+				probe, cancel := context.WithTimeout(ctx, 30*time.Second)
+				networkReport = pageLoader(loadPage).visit(probe, "balance", session)
+				cancel()
 			}
 		}
-		if session == nil {
-			session = deviceProfile.session()
+		if name == "certificate_types" {
+			if r := pageLoader(loadPage).visit(ctx, "ehall.session", session); r["state"] != "ok" {
+				return r
+			}
 		}
 		report := drive(ctx, name, input, session, loadPage)
 		if networkReport != nil {
@@ -112,14 +120,6 @@ func runPages(ctx context.Context, name string, input result, timeout time.Durat
 		}
 		return report
 	})
-}
-
-func serviceStore(dir string, target site, prompt bool) store {
-	var k keys = mygo.Secrets.Service("cn.edu.seu.cli.native." + target.name)
-	if !prompt {
-		k = nonInteractive(k)
-	}
-	return store{site: target, dir: filepath.Join(dir, "seu-cli-native"), keys: k}
 }
 
 func combineBalances(net, card result) result {
@@ -155,15 +155,17 @@ func runDesktop(ctx context.Context, visible bool, fn func() result) result {
 	if mygo.App.Run() != nil {
 		return state("webview_error")
 	}
-	if ctx.Err() == context.DeadlineExceeded {
-		return state("browser_timeout")
-	}
+	// The work sends its report before it quits. Prefer it: a precise state
+	// must not be replaced by the deadline it happened to reach.
 	select {
 	case report := <-done:
 		return report
 	default:
-		return state("cancelled")
 	}
+	if ctx.Err() == context.DeadlineExceeded {
+		return state("browser_timeout")
+	}
+	return state("cancelled")
 }
 
 func programSource(name string, input result) string {
@@ -247,23 +249,37 @@ func drive(parent context.Context, name string, input result, session *mygo.Sess
 		cancel()
 	}
 	page.OnWillNavigate(func(e *mygo.NavigateEvent) {
-		if !allowedPage(e.URL, allowed) {
-			e.PreventDefault()
-			deny(e.URL)
+		if allowedPage(e.URL, allowed) {
+			return
 		}
+		e.PreventDefault()
+		if secure := upgradedPage(e.URL, allowed); secure != "" {
+			go func() {
+				if ctx.Err() == nil {
+					_ = load(win, session, secure)
+				}
+			}()
+			return
+		}
+		deny(e.URL)
 	})
 	// Follow only allowlisted popups in this managed view. Never launch a
 	// separate system browser, expose a privileged bridge or follow app schemes.
 	page.SetWindowOpenHandler(func(req mygo.WindowOpenRequest) *mygo.WindowOptions {
-		if allowedPage(req.URL, allowed) {
-			go func() {
-				if ctx.Err() == nil {
-					_ = load(win, session, req.URL)
-				}
-			}()
-		} else {
-			deny(req.URL)
+		target := req.URL
+		if !allowedPage(target, allowed) {
+			secure := upgradedPage(target, allowed)
+			if secure == "" {
+				deny(req.URL)
+				return nil
+			}
+			target = secure
 		}
+		go func() {
+			if ctx.Err() == nil {
+				_ = load(win, session, target)
+			}
+		}()
 		return nil
 	})
 	if ok, err := control.EvalContext(ctx, programSource(name, input)); err != nil || ok != true {
@@ -283,6 +299,9 @@ func drive(parent context.Context, name string, input result, session *mygo.Sess
 		case "goto", "reload":
 			if op == "reload" {
 				arg = page.URL()
+			}
+			if secure := upgradedPage(arg, hosts); secure != "" {
+				arg = secure
 			}
 			if !allowedPage(arg, hosts) {
 				return state("navigation_blocked")

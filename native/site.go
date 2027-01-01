@@ -5,9 +5,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/xiaoan17/seu-cli/internal/cli"
 )
 
@@ -25,56 +23,6 @@ func (s site) entry() string {
 		return s.origin() + "/login?service=" + url.QueryEscape(s.origin()+s.home)
 	}
 	return s.origin() + s.prefix
-}
-func (s site) fileName() string { return s.name + ".v1.enc" }
-func (s site) scope() []byte    { return []byte("seu-cli/v1/" + s.origin() + s.prefix) }
-func (s site) keyID() string    { return s.name + "-v1" }
-
-func (s site) eligible(all []mygo.Cookie, now time.Time) []mygo.Cookie {
-	var out []mygo.Cookie
-	for _, c := range all {
-		if c.Domain != s.host || !c.HTTPOnly || c.Value == "" || c.Name == "" {
-			continue
-		}
-		if c.Path != "/" && c.Path != s.prefix && c.Path != strings.TrimSuffix(s.prefix, "/") && c.Path != s.home {
-			continue
-		}
-		if !c.Expires.IsZero() && !now.Before(c.Expires) {
-			continue
-		}
-		// WKWebView may report an unspecified SameSite as None without Secure.
-		// Tighten only our local copy. Never relax Strict or change the domain.
-		c.Secure = true
-		if c.SameSite == mygo.CookieSameSiteNone || c.SameSite == "" {
-			c.SameSite = mygo.CookieSameSiteLax
-		}
-		out = append(out, c)
-	}
-	return out
-}
-
-// Aggregate attributes only. Never print cookie contents, names or URLs.
-func (s site) cookieStats(all []mygo.Cookie, now time.Time) map[string]int {
-	counts := map[string]int{"matched": len(all), "eligible": len(s.eligible(all, now))}
-	for _, c := range all {
-		if c.Domain != s.host {
-			continue
-		}
-		counts["host_only"]++
-		if c.Path == s.prefix || c.Path == strings.TrimSuffix(s.prefix, "/") {
-			counts["service_path"]++
-		}
-		if c.HTTPOnly {
-			counts["http_only"]++
-		}
-		if c.Secure {
-			counts["secure"]++
-		}
-		if !c.Secure && c.SameSite == mygo.CookieSameSiteNone {
-			counts["none_without_secure"]++
-		}
-	}
-	return counts
 }
 
 func (s site) allowed(raw string, login bool) bool {
@@ -139,14 +87,24 @@ func upgradeCallback(raw string) string {
 	if err != nil || u.Scheme != "http" || u.Host != ehall.host || u.User != nil || u.Fragment != "" || u.Opaque != "" {
 		return ""
 	}
-	// A second server redirect can point to a plaintext portal landing page.
-	// Reconstruct only known destinations with no query or fragment.
-	if u.RawQuery == "" && !u.ForceQuery && (u.Path == ehall.home || u.Path == "/index.html" || u.Path == "/new/index.html") && !strings.Contains(strings.ToLower(u.EscapedPath()), "%2f") {
-		return ehall.origin() + u.Path
-	}
-	if u.EscapedPath() != "/login" {
+	if strings.Contains(strings.ToLower(u.EscapedPath()), "%2f") {
 		return ""
 	}
+	landing := u.Path == ehall.home || u.Path == "/index.html" || u.Path == "/new/index.html"
+	if !landing && u.EscapedPath() != "/login" {
+		return ""
+	}
+	// A server redirect can point to a plaintext portal landing page.
+	// Reconstruct only known destinations with no query or fragment.
+	if u.RawQuery == "" && !u.ForceQuery {
+		if landing {
+			return ehall.origin() + u.Path
+		}
+		return ""
+	}
+	// The single sign-on hands the ticket to the service page itself, over
+	// plaintext. Replay only a reviewed destination with exactly one ticket
+	// and, on /login, the expected service.
 	q, err := url.ParseQuery(u.RawQuery)
 	if err != nil || len(q["ticket"]) != 1 || q.Get("ticket") == "" {
 		return ""
@@ -155,7 +113,7 @@ func upgradeCallback(raw string) string {
 		if key == "ticket" {
 			continue
 		}
-		if key != "service" || len(values) != 1 || values[0] != ehall.origin()+ehall.home {
+		if key != "service" || u.EscapedPath() != "/login" || len(values) != 1 || values[0] != ehall.origin()+ehall.home {
 			return ""
 		}
 	}

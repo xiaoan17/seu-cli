@@ -21,7 +21,7 @@ seu-cli schema notices fetch   # 子命令路径同样适用
 | 自检 | `services [name]` / `list` | 无（`--live` 需桌面会话） | 已接入服务；`--live` 读实时工作台。静态目录只是服务登记，不等于工作台可见应用；`catalog_unavailable` 时按 `fallback` 降级到静态目录 |
 | 自检 | `catalog [keyword]` | 无 | 服务盘点、验证范围、办理条件 |
 | 登录 | `login` | 无 | 默认复用，支持 `--service selfservice/ehall/all` |
-| 登录 | `logout` | 无 | 删除指定服务会话，额外清理共享数据用 `--forget-device` |
+| 登录 | `logout` | 无 | 清除指定服务域 Cookie 并暂停自动登录，清理整个专用窗口用 `--forget-device` |
 | 校园卡 | `balance [all\|network\|card]` | 浏览器会话 | 校园卡与网费余额 |
 | 校园卡 | `recharge status` / `alert` / `open` | 专用窗口 | 查询或预填，禁止支付 |
 | 网关 | `network status` / `doctor` / `login` / `logout` / `service` / `config` | 独立凭据 | 变更连接或配置前确认用户要求 |
@@ -32,7 +32,7 @@ seu-cli schema notices fetch   # 子命令路径同样适用
 | 报修 | `repair draft` | 无 | 校验并打印草稿（预览） |
 | 报修 | `repair prepare` | 浏览器会话 | 填在线表单，不提交 |
 | 报修 | `repair open` | 专用窗口 | 打开表单 |
-| 教务 | `academic timetable` / `exams` | 浏览器会话 | 研究生课表、考试 |
+| 教务 | `academic timetable` / `exams` | 浏览器会话 | 研究生课表、考试；课表支持 `--term` |
 | 教务 | `academic certificate-types` | 浏览器会话 | 当前研究生账号在官方页面可选的证明类型 |
 | 教务 | `academic degree-progress` / `blind-review` | 无 | 学位及毕业进度、校盲评阅书的官方入口和办理指引 |
 | 公开 | `academic lectures` | 无 | 教务处和研究生院公开讲座公告，按发布日期筛选 |
@@ -57,6 +57,10 @@ seu-cli schema notices fetch   # 子命令路径同样适用
 
 - 支持 `--interactive` 的查询可在必要时显示专用认证窗口。
 - 其他命令按 `references/login.md` 区分校园网自助和教务。
+
+**`academic timetable`**
+
+- `--term "2026-2027学年 秋季"`：按指定学期查询，写页面学期列表里的精确文案（可用 `2026-2027学年秋季` 等价写法）。不带该参数时查页面当前学期；该学期未开放查询时返回 `timetable_term_not_open`。
 
 **`spending`**
 

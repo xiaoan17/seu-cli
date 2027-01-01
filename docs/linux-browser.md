@@ -1,6 +1,6 @@
 # Linux 原生 WebView
 
-使用本仓库的 Go 1.27.3 模块构建。独立二进制启动时不需要 Node.js。网页业务需要正在运行的桌面会话、GTK 4 和 WebKitGTK 6.0，以及 libsecret 和可用的 Secret Service。通过系统包管理器为当前发行版安装相应运行库，并在桌面用户会话中解锁凭据库。
+使用本仓库的 Go 1.27.3 模块构建。独立二进制启动时不需要 Node.js。网页业务需要正在运行的桌面会话、GTK 4 和 WebKitGTK 6.0。无需单独配置 Secret Service。通过系统包管理器为当前发行版安装相应运行库。
 
 ```sh
 seu-cli doctor

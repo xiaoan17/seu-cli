@@ -23,7 +23,7 @@ description: "用本机 seu-cli 只读查询东南大学校园服务：校园卡
 
 1. `seu-cli --version` 确认 CLI 可用。
 2. 网页业务可用 `seu-cli doctor` 检查 `webview_detected`。诊断不验证账号。
-3. 直接查询。仅校园网自助和教务使用 `session` 检查各自的加密会话。
+3. 直接查询。仅校园网自助和教务使用 `session` 检查各自的 WebView 登录状态。
 4. 不确定有没有对应命令时，用 `seu-cli list` 查已接入服务，用 `seu-cli catalog [关键词]` 查已盘点服务的验证范围与办理条件。
 
 ## 命令路由（摘要）

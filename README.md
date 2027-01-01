@@ -75,9 +75,9 @@ install -Dm755 dist/seu-cli-linux-amd64 "$HOME/.local/bin/seu-cli"
 
 直接运行单文件无需 Node.js。`schema`、静态 `list`、`catalog`、`notices` 和 `repair draft` 可在无桌面环境运行。网页业务使用 macOS WKWebView、Windows WebView2 或 Linux WebKitGTK。实时工作台 `list --live` 仍依赖 macOS 辅助程序。详见 [Linux 网页业务指南](docs/linux-browser.md)。
 
-macOS 上，日常查询、`session` 和 `login --silent` 会在读取 CLI 业务会话密钥时禁止钥匙串弹窗。若系统要求授权，命令会返回 `keychain_authorization_required`。此时先核对程序来源和路径，再用同一份程序执行相应的 `login`，只在 macOS 系统对话框里授权。使用临时签名的程序升级后可能再次要求授权。拒绝读取会保留已有的加密会话，无需清除设备或重置校园密码。
+开发版使用 MyGO 专用 WebView 管理站点数据。CLI 不再访问系统钥匙串。登录成功后，CLI 把这次会话的 Cookie 留在专用 WebView 存储区内 8 小时，只限学校自己的域 `seu.edu.cn` 及其子域（含统一认证发在域上的票据 Cookie），未设置 SameSite 的 Cookie 按 Lax 写回；Cookie 不离开该存储区，也不写入系统凭据库，学校自己带过期时间的 Cookie 不改动。旧版加密文件及钥匙串条目保留原样，退出或忘记设备也不会清理它们。升级后若专用窗口没有有效登录态，需要本人重新认证。
 
-默认 `doctor` 不访问凭据库。可选的 `doctor --probe` 会在隔离窗口渲染离线页，并使用独立的随机测试条目验证系统凭据库的写入、读取和删除。系统可能弹出授权提示。诊断不会访问校园站点。
+`doctor --probe` 在临时窗口加载离线页检查渲染，不访问校园站点或凭据库。
 
 ## 核心能力板块
 
@@ -116,7 +116,7 @@ macOS 上，日常查询、`session` 和 `login --silent` 会在读取 CLI 业�
 - **只读优先，绝不越权**：所有查询不点提交、不改筛选；充值（`recharge open`）与报修（`repair prepare`）仅做到预填，最终扣款与提交强制交回本人。
 - **隐私与票据硬守卫**：自动剥离借用人、手机号、邮箱、事由等无关字段；认证票据与支付跳转链一旦泄漏进回执，Go 侧直接判 `*_unverified` 拦截。
 - **绝不把报错当「无数据」**：仅服务端明确声明为空才返回空；遇到页面变动、分页异常或停在 VPN 网关（`vpn_gateway` / `campus_only`）均输出可定位诊断码。
-- **凭据按用途保护**：校园网自助和教务会话由本机凭据库保护密钥并加密存储。专用 WebView 可单独保留站点登录状态，使用 logout --forget-device 清理。校园网后台重连凭据仅在用户明确选择保存后持久化，Linux/macOS 使用仅当前用户可读写的文件，Windows 使用当前用户 DPAPI；口令不会进入 stdout 或日志。
+- **凭据按用途保护**：校园网自助和教务使用专用 WebView 保存站点登录状态，使用 logout --forget-device 清理。校园网后台重连凭据仅在用户明确选择保存后持久化，Linux/macOS 使用仅当前用户可读写的文件，Windows 使用当前用户 DPAPI；口令不会进入 stdout 或日志。
 
 ---
 

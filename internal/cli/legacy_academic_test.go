@@ -76,7 +76,7 @@ func addAcademic(root *cobra.Command, commands *registry) {
 		if reply.state() != "ok" {
 			return reply.result("ok"), nil
 		}
-		decoded, err := decodeAcademicTimetable(reply)
+		decoded, err := decodeAcademicTimetable(reply, "")
 		if err != nil {
 			return result{}, err
 		}

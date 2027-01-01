@@ -23,7 +23,7 @@ func TestNamedProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	profile := fmt.Sprintf("seu-cli-test-%d", time.Now().UnixNano())
-	for _, step := range []string{"write", "temporary", "read", "clear", "absent"} {
+	for _, step := range []string{"session", "promoted", "write", "temporary", "read", "clear", "absent"} {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		cmd := exec.CommandContext(ctx, exe)
 		cmd.Stderr = os.Stderr
@@ -49,8 +49,8 @@ func testProfileStep(name, step string) int {
 			defer mygo.App.Quit()
 			profile := loginProfile(name)
 			if step == "clear" {
-				r := pageLoader(nil).visit(context.Background(), "forget", nil, profile)
-				done <- r.body["profile_cleared"] == true
+				r := pageLoader(nil).visit(context.Background(), "forget", profile.session())
+				done <- r["profile_cleared"] == true
 				return
 			}
 			if step == "temporary" {
@@ -59,6 +59,40 @@ func testProfileStep(name, step string) int {
 			s := profile.session()
 			c := mygo.Cookie{Name: "sample", Value: "fixture", Domain: "offline.invalid", Path: "/", Secure: true, HTTPOnly: true, SameSite: mygo.CookieSameSiteLax, Expires: time.Now().Add(10 * time.Minute)}
 			switch step {
+			case "session":
+				// A sign-in leaves session cookies, which the store drops when
+				// the process quits. Keep them before quitting, as a login does.
+				if !profileStorage(s, step) {
+					done <- false
+					return
+				}
+				grant := mygo.Cookie{Name: "grant", Value: "fixture", Domain: "promote.invalid", Path: "/", Secure: true, HTTPOnly: true, SameSite: mygo.CookieSameSiteLax}
+				if err := s.Cookies.Set(grant); err != nil {
+					fmt.Fprintf(os.Stderr, "session cookie failed: %v\n", err)
+					done <- false
+					return
+				}
+				time.Sleep(6 * time.Second)
+				list, err := s.Cookies.List(mygo.CookieFilter{URL: "https://promote.invalid/"})
+				if err != nil || len(list) != 1 || !list[0].Expires.IsZero() {
+					fmt.Fprintf(os.Stderr, "session cookie missing before exit: count=%d error=%v\n", len(list), err)
+					done <- false
+					return
+				}
+				promotionDomains = []string{"promote.invalid"}
+				n, err := promoteSessionCookies(context.Background(), s.Cookies)
+				if err != nil || n != 1 {
+					fmt.Fprintf(os.Stderr, "promotion failed: kept=%d error=%v\n", n, err)
+				}
+				done <- err == nil && n == 1
+			case "promoted":
+				storageOK := profileStorage(s, step)
+				list, err := s.Cookies.List(mygo.CookieFilter{URL: "https://promote.invalid/"})
+				kept := err == nil && len(list) == 1 && list[0].Name == "grant" && !list[0].Expires.IsZero()
+				if !kept || !storageOK {
+					fmt.Fprintf(os.Stderr, "promoted cookie missing in a later process: kept=%t localStorage=%t count=%d error=%v\n", kept, storageOK, len(list), err)
+				}
+				done <- kept && storageOK
 			case "write":
 				// Attach the WebView before touching its cookie store, just as
 				// a login page would do when it receives a Set-Cookie header.

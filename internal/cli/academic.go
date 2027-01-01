@@ -62,7 +62,7 @@ type academicCourse struct {
 }
 
 // The timetable reply carries no term: the term is never inferred from the page
-// body.
+// body. With an explicit --term the page's own term must be the one asked for.
 type academicTimetableReply struct {
 	State   string           `json:"state"`
 	Entry   string           `json:"entry"`
@@ -70,6 +70,7 @@ type academicTimetableReply struct {
 	Headers []string         `json:"headers"`
 	Empty   bool             `json:"empty"`
 	Courses []academicCourse `json:"courses"`
+	Term    *academicTerm    `json:"term"`
 	Space   json.RawMessage  `json:"space"`
 }
 
@@ -93,6 +94,27 @@ func validAcademicTerm(term academicTerm) bool {
 	return validAcademicYear(term.Year) == nil && strings.TrimSpace(term.Season) != ""
 }
 
+// compactTerm drops the spacing so that the same term compares equal however
+// the page or the caller wrote it.
+func compactTerm(label string) string { return strings.Join(strings.Fields(label), "") }
+
+// termLabel rebuilds the page's wording of a term.
+func termLabel(term academicTerm) string { return term.Year + "学年 " + term.Season }
+
+// validTermLabel accepts 2026-2027学年 秋季 and nothing looser.
+func validTermLabel(label string) bool {
+	year, season, ok := strings.Cut(compactTerm(label), "学年")
+	if !ok || len(year) != 9 || year[4] != '-' || season == "" {
+		return false
+	}
+	for i := range 9 {
+		if i != 4 && (year[i] < '0' || year[i] > '9') {
+			return false
+		}
+	}
+	return true
+}
+
 func decodeAcademicExams(reply browserReply) (academicExamsReply, error) {
 	var decoded academicExamsReply
 	unverifiable := errors.New("研究生考试安排结果无法核验。")
@@ -113,13 +135,19 @@ func decodeAcademicExams(reply browserReply) (academicExamsReply, error) {
 	return decoded, nil
 }
 
-func decodeAcademicTimetable(reply browserReply) (academicTimetableReply, error) {
+func decodeAcademicTimetable(reply browserReply, requestedTerm string) (academicTimetableReply, error) {
 	var decoded academicTimetableReply
 	unverifiable := errors.New("研究生课表结果无法核验。")
 	if err := decodeAcademicReply(reply, &decoded); err != nil {
 		return decoded, unverifiable
 	}
 	if decoded.State != "ok" || decoded.Entry != academicTimetableEntry || decoded.Scope != "course_table_headers" {
+		return decoded, unverifiable
+	}
+	if decoded.Term != nil && !validAcademicTerm(*decoded.Term) {
+		return decoded, unverifiable
+	}
+	if requestedTerm != "" && (decoded.Term == nil || compactTerm(termLabel(*decoded.Term)) != compactTerm(requestedTerm)) {
 		return decoded, unverifiable
 	}
 	if !slices.Equal(decoded.Headers, academicTimetableHeaders) {

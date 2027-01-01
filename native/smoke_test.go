@@ -33,7 +33,7 @@ func TestMain(m *testing.M) {
 		}
 		name := fmt.Sprintf("seu-cli-test-%d", time.Now().UnixNano())
 		failed := false
-		actions := []string{"silent-challenge", "login", "temporary", "session", "balance", "summary", "topups", "bills", "reuse", "reuse-both", "reuse-network", "all.login", "temporary-both", "ehall.login", "ehall.session", "ehall.exams", "ehall.grades", "ehall.timetable"}
+		actions := []string{"silent-challenge", "sso-bills", "login", "temporary", "session", "balance", "summary", "topups", "bills", "reuse", "reuse-both", "reuse-network", "all.login", "temporary-both", "ehall.login", "ehall.session", "ehall.exams", "ehall.grades", "ehall.timetable"}
 		if os.Getenv("SEU_TEST_FLOWS_ONLY") == "1" {
 			actions = nil
 		}
@@ -66,9 +66,9 @@ func TestMain(m *testing.M) {
 	if key, ok := strings.CutPrefix(action, "flow."); ok {
 		os.Exit(testFlow(key))
 	}
-	var profile loginProfile
-	if action == "login" || strings.HasSuffix(action, ".login") || strings.HasPrefix(action, "reuse") {
-		profile = loginProfile(name)
+	profile := loginProfile(name)
+	if strings.HasPrefix(action, "temporary") {
+		profile = ""
 	}
 	// Include WebView2's first-run profile setup in the same 30s budget
 	// as a production silent login. The parent still bounds each process.
@@ -80,14 +80,14 @@ func TestMain(m *testing.M) {
 			if !cli.SilentLogin(ctx) {
 				return state("unexpected_prompt_policy")
 			}
-			return loginProfile(name).runApp(ctx, "login", nil, func(w *mygo.Window, _ *mygo.Session, _ string) error {
+			return loginProfile(name).runApp(ctx, "login", func(w *mygo.Window, _ *mygo.Session, _ string) error {
 				if w.IsVisible() {
 					return fmt.Errorf("visible window")
 				}
 				observed = true
-				w.Page().LoadHTML(`<input type="password">`, network.origin()+"/Self/login")
+				w.Page().LoadHTML(`<input type="password">`, network.origin()+"/Self/sso_login")
 				return nil
-			}).body
+			})
 		}
 		var out, errs bytes.Buffer
 		code := cli.RunStandalone(ctx, version, fn, []string{"login", "--silent"}, &out, &errs)
@@ -116,38 +116,23 @@ func TestMain(m *testing.M) {
 		if action == "reuse-both" && target == ehall.entry() {
 			return fmt.Errorf("unexpected eHall login")
 		}
-		if target == network.entry() || target == ehall.entry() {
-			if s.IsEphemeral() != (profile == "") || (profile != "" && s != profile.session()) || (interactive != nil && s != interactive) {
-				return fmt.Errorf("unexpected login profile")
-			}
-			interactive = s
-		} else if !s.IsEphemeral() || s == interactive {
-			return fmt.Errorf("query or verification used the login profile")
+		if s.IsEphemeral() != (profile == "") || (profile != "" && s != profile.session()) || (interactive != nil && interactive != s) {
+			return fmt.Errorf("profile changed")
 		}
+		interactive = s
 		if strings.HasPrefix(target, ehall.origin()+"/") {
 			if target == ehall.entry() {
-				if err := s.Cookies.Set(educationCookie()); err != nil {
-					return err
-				}
 				target = ehall.origin() + ehall.home
-			} else {
-				got, err := s.Cookies.List(mygo.CookieFilter{})
-				if err != nil || len(got) != 1 || got[0].Value != educationCookie().Value {
-					return fmt.Errorf("wrong eHall session")
-				}
+			} else if action == "ehall.login" || action == "all.login" || action == "temporary-both" || action == "reuse-network" {
+				w.Page().LoadHTML(`<input type="password">`, target)
+				return nil
 			}
 			w.Page().LoadHTML(educationFixture(action), target)
 			return nil
 		}
-		if target == origin+"/Self/" {
-			if err := s.Cookies.Set(sample()); err != nil {
-				return err
-			}
-		} else {
-			got, err := s.Cookies.List(mygo.CookieFilter{URL: target})
-			if err != nil || len(got) != 1 || got[0].Value != sample().Value {
-				return fmt.Errorf("cookie not restored")
-			}
+		if target != network.entry() && (action == "sso-bills" && rounds == 1 || action == "login" || action == "temporary" || action == "all.login" || action == "temporary-both") {
+			w.Page().LoadHTML(`<input type="password">`, origin+"/Self/sso_login")
+			return nil
 		}
 		switch target {
 		case origin + paths["topups"]:
@@ -159,35 +144,30 @@ func TestMain(m *testing.M) {
 		}
 		return nil
 	}
-	saved := []mygo.Cookie{sample()}
 	want := 1
-	if strings.HasPrefix(action, "ehall.") {
-		saved = []mygo.Cookie{educationCookie()}
-	}
 	run := action
 	switch action {
+	case "sso-bills":
+		run, want = "bills", 3
 	case "login", "temporary":
-		run, saved, want = "login", nil, 2
+		run, want = "login", 2
 	case "ehall.login":
-		saved, want = nil, 2
+		want = 2
 	case "all.login", "temporary-both":
-		run, saved, want = "all.login", nil, 4
+		run, want = "all.login", 4
 	case "reuse":
 		run = "login"
 	case "reuse-both":
-		run = "all.login"
-		saved = append(saved, educationCookie())
-		want = 2
+		run, want = "all.login", 2
 	case "reuse-network":
-		run = "all.login"
-		want = 3
+		run, want = "all.login", 3
 	}
-	r := profile.runApp(ctx, run, saved, load)
-	raw, _ := json.Marshal(r.body)
-	expected := map[string]string{"login": "selfservice", "session": "selfservice", "balance": "6.80", "summary": "2.50", "bills": "2026", "topups": "payment_type", "reuse": "\"reused\":true", "reuse-both": "\"ehall\":true", "reuse-network": "\"selfservice\":true", "all.login": "ehall", "ehall.session": "ehall", "ehall.grades": "degree_courses", "ehall.timetable": "course_table_headers", "ehall.exams": "current_term"}
+	r := profile.runApp(ctx, run, load)
+	raw, _ := json.Marshal(r)
+	expected := map[string]string{"sso-bills": "2026", "login": "selfservice", "session": "selfservice", "balance": "6.80", "summary": "2.50", "bills": "2026", "topups": "payment_type", "reuse": "\"reused\":true", "reuse-both": "\"ehall\":true", "reuse-network": "\"selfservice\":true", "all.login": "ehall", "ehall.session": "ehall", "ehall.grades": "degree_courses", "ehall.timetable": "course_table_headers", "ehall.exams": "current_term"}
 	expected["temporary"], expected["temporary-both"], expected["ehall.login"] = "selfservice", "ehall", "ehall"
-	if r.body["state"] != "ok" || rounds != want || ((run == "login" || run == "ehall.login") && len(r.cookies) != 1) || (run == "all.login" && len(r.cookies) != 2) || bytes.Contains(raw, []byte(educationCookie().Value)) || !bytes.Contains(raw, []byte(expected[action])) || bytes.Contains(raw, []byte("private-")) || bytes.Contains(raw, []byte(sample().Value)) {
-		fmt.Fprintln(os.Stderr, "webview smoke:", action, r.body["state"], "pages:", rounds)
+	if r["state"] != "ok" || rounds != want || !bytes.Contains(raw, []byte(expected[action])) || bytes.Contains(raw, []byte("private-")) {
+		fmt.Fprintln(os.Stderr, "webview smoke:", action, r["state"], "pages:", rounds)
 		os.Exit(1)
 	}
 	fmt.Println("verified", action)

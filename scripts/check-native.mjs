@@ -11,7 +11,7 @@ for (const dep of Object.keys(pkg.optionalDependencies)) {
   const exe = key.startsWith("win32-") ? "seu-cli.exe" : "seu-cli";
   const bin = join(root, "build", "npm-packages", key, "bin", exe);
   const data = readFileSync(bin);
-  for (const marker of ["ego-browser", "SEU_CLI_BROWSER", "taskSpace(", "lookupTask(", "--resume", "_space_missing", "login --auto"]) {
+  for (const marker of ["cn.edu.seu.cli.native.", "cn.edu.seu.cli.diagnostics", "ego-browser", "SEU_CLI_BROWSER", "taskSpace(", "lookupTask(", "--resume", "_space_missing", "login --auto"]) {
     assert(!data.includes(marker), key + " embeds " + marker);
   }
   assert(data.includes("seu-cli-login-v1"), key + " has no native session");
@@ -31,6 +31,7 @@ for (const dep of Object.keys(pkg.optionalDependencies)) {
     const run = (...args) => execFileSync(bin, args, {encoding: "utf8"});
     assert.equal(run("--version").trim(), "seu-cli " + pkg.version);
     assert.equal(JSON.parse(run("doctor")).backend, "mygo");
+    assert.equal(JSON.parse(run("doctor")).credential_store, "not_used");
     assert.equal(JSON.parse(run("schema")).commands.length, 57);
     assert.equal(JSON.parse(run("list")).count, 20);
   }

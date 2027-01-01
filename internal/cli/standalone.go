@@ -51,12 +51,12 @@ func RunStandalone(ctx context.Context, version string, invoke NativeOperation, 
 		{"doctor", "检测原生 WebView 运行时和桌面环境", "none", "read"},
 		{"login", "优先复用已验证的会话，需要认证时默认沿用本机专用 WebView", "none", "start_browser_session"},
 		{"session", "在线验证指定服务的本机会话", "native_session", "read"},
-		{"logout", "删除指定服务的本地会话，默认保留专用 WebView 中的登录状态和设备标记", "none", "end_browser_session"},
+		{"logout", "清除指定服务域的 Cookie 并暂停自动登录，默认保留统一认证和设备标记", "none", "end_browser_session"},
 	} {
 		cmd := &cobra.Command{Use: item.name, Short: item.desc, Args: cobra.NoArgs}
 		if item.name == "doctor" {
 			var probe bool
-			cmd.Flags().BoolVar(&probe, "probe", false, "在离线窗口验证渲染，并在独立的系统凭据库条目写入、读取、删除随机测试值")
+			cmd.Flags().BoolVar(&probe, "probe", false, "在隔离的临时窗口验证离线页面渲染，不访问凭据库")
 			commands.add(root, cmd, item.auth, item.effect, func(cmd *cobra.Command, args []string) (result, error) {
 				if probe {
 					return run("doctor.probe")(cmd, args)
@@ -70,10 +70,10 @@ func RunStandalone(ctx context.Context, version string, invoke NativeOperation, 
 		help := "selfservice（校园网自助）或 ehall（研究生教务）"
 		if item.name == "login" {
 			help += "，all 分别验证两站，只登录失效或缺少会话的服务"
-			cmd.Flags().BoolVar(&profile, "remember-device", true, "认证窗口可保留统一认证登录状态与设备标记，设为 false 使用临时窗口")
-			cmd.Flags().BoolVar(&temporary, "temporary", false, "需要认证时使用临时窗口，仍会复用和加密保存业务会话")
+			cmd.Flags().BoolVar(&profile, "remember-device", true, "认证窗口可保留统一认证登录状态与设备标记，设为 false 仅在本次进程验证登录")
+			cmd.Flags().BoolVar(&temporary, "temporary", false, "仅在本次进程验证登录，不使用或更新持久化窗口")
 			cmd.MarkFlagsMutuallyExclusive("remember-device", "temporary")
-			cmd.Flags().BoolVar(&silent, "silent", false, "只验证已有会话或尝试本机单点登录，不显示认证窗口。macOS 需要钥匙串授权时直接返回状态")
+			cmd.Flags().BoolVar(&silent, "silent", false, "只验证已有会话或尝试本机单点登录，不显示认证窗口")
 			cmd.MarkFlagsMutuallyExclusive("temporary", "silent")
 		} else if item.name == "logout" {
 			cmd.Flags().BoolVar(&profile, "forget-device", false, "同时清空 CLI 专用 WebView 的所有站点数据（影响所有网页服务）")
@@ -106,7 +106,20 @@ func RunStandalone(ctx context.Context, version string, invoke NativeOperation, 
 		if a.name == "grades" {
 			group = root
 		}
-		commands.add(group, &cobra.Command{Use: a.name, Short: a.help, Args: cobra.NoArgs}, "native_session", "read", run("ehall."+a.name))
+		cmd := &cobra.Command{Use: a.name, Short: a.help, Args: cobra.NoArgs}
+		var term string
+		if a.name == "timetable" {
+			cmd.Flags().StringVar(&term, "term", "", "按指定学期查询，写页面学期列表里的精确文案，如 2026-2027学年 秋季")
+		}
+		commands.add(group, cmd, "native_session", "read", func(cmd *cobra.Command, args []string) (result, error) {
+			if term != "" {
+				if !validTermLabel(term) {
+					return result{}, errors.New("--term 应为 2026-2027学年 秋季 这样的学期文案")
+				}
+				cmd.SetContext(context.WithValue(cmd.Context(), requestedTermKey{}, term))
+			}
+			return run("ehall."+a.name)(cmd, args)
+		})
 	}
 	for _, report := range networkReports {
 		commands.add(network, &cobra.Command{Use: report.name, Short: report.short, Args: cobra.NoArgs}, "native_session", "read", run(report.name))
@@ -141,7 +154,7 @@ func AcademicURL(action string) string {
 
 // NativeAcademicReport applies the same strict field checks as the legacy
 // readers. Never surface browser metadata or a URL supplied by the page.
-func NativeAcademicReport(action, raw string) map[string]any {
+func NativeAcademicReport(action, raw, requestedTerm string) map[string]any {
 	bad := map[string]any{"state": "structure_mismatch"}
 	var reply browserReply
 	if json.Unmarshal([]byte(raw), &reply) != nil || reply.state() != "ok" || reply["space"] != nil || reply["entry"] != nil {
@@ -150,9 +163,9 @@ func NativeAcademicReport(action, raw string) map[string]any {
 	reply["entry"], _ = json.Marshal(AcademicURL(action))
 	switch action {
 	case "timetable":
-		r, err := decodeAcademicTimetable(reply)
+		r, err := decodeAcademicTimetable(reply, requestedTerm)
 		if err == nil {
-			return map[string]any{"state": "ok", "entry": r.Entry, "scope": r.Scope, "headers": r.Headers, "empty": r.Empty, "courses": r.Courses, "count": len(r.Courses)}
+			return map[string]any{"state": "ok", "entry": r.Entry, "scope": r.Scope, "term": r.Term, "headers": r.Headers, "empty": r.Empty, "courses": r.Courses, "count": len(r.Courses)}
 		}
 	case "exams":
 		r, err := decodeAcademicExams(reply)
@@ -171,3 +184,11 @@ func NativeAcademicReport(action, raw string) map[string]any {
 type silentLoginKey struct{}
 
 func SilentLogin(ctx context.Context) bool { return ctx.Value(silentLoginKey{}) == true }
+
+type requestedTermKey struct{}
+
+// RequestedTerm is the term the caller asked for with --term, if any.
+func RequestedTerm(ctx context.Context) string {
+	term, _ := ctx.Value(requestedTermKey{}).(string)
+	return term
+}
