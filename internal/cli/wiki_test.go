@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -197,8 +198,8 @@ func TestWikiUsageErrorsNeverReachTheServer(t *testing.T) {
 		{"bad category", "--category", []string{"wiki", "latest", "--category", "bogus"}},
 		{"bad mode", "--mode", []string{"wiki", "latest", "--mode", "everything"}},
 		{"limit too small", "--limit", []string{"wiki", "latest", "--limit", "0"}},
-		// 本命令自己拦住超大 limit：服务端并不拒绝（实测 31 与 100 都回 200）。
-		{"limit too large", "--limit", []string{"wiki", "latest", "--limit", "31"}},
+		// 上限与服务端一致：实测 101 及以上对方回 400，本命令先拦住并给清楚提示。
+		{"limit too large", "--limit", []string{"wiki", "latest", "--limit", "101"}},
 		{"keyword too short", "关键词", []string{"wiki", "search", "a"}},
 		{"keyword too long", "关键词", []string{"wiki", "search", strings.Repeat("课", 201)}},
 		{"keyword with a newline", "换行", []string{"wiki", "search", "选\n课"}},
@@ -216,6 +217,26 @@ func TestWikiUsageErrorsNeverReachTheServer(t *testing.T) {
 	}
 	if got := atomic.LoadInt32(&calls); got != 0 {
 		t.Fatalf("a usage error reached the server %d times", got)
+	}
+}
+
+// 上限必须与服务端一致：100 可用，101 被本地拦住。
+func TestWikiLimitMatchesTheServerMaximum(t *testing.T) {
+	var seen string
+	wikiFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		seen = r.URL.Query().Get("limit")
+		wikiJSON(t, "/api/v1/items", http.StatusOK, wikiItemsBody)(w, r)
+	})
+	if body := readResult(t, 0, "wiki", "latest", "--limit", "100"); body["state"] != "ok" {
+		t.Fatalf("limit=100 must be accepted: %v", body)
+	}
+	if seen != "100" {
+		t.Fatalf("limit sent = %q, want 100", seen)
+	}
+	// 缺省值。
+	readResult(t, 0, "wiki", "latest")
+	if seen != strconv.Itoa(wikiLimitDefault) {
+		t.Fatalf("default limit sent = %q, want %d", seen, wikiLimitDefault)
 	}
 }
 

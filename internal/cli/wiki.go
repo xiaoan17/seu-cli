@@ -46,9 +46,12 @@ var wikiCategories = []string{
 
 var wikiWindows = []string{"24h", "7d"}
 
-// wikiLimitMax 是本命令自己设的上限。服务端对超大 limit 并不拒绝（实测 31 与 100
-// 都返回 200），所以由这里拦住，避免一次查询把对方当作批量抓取。
-const wikiLimitMax = 30
+// wikiLimitMax 与服务端一致：/api/v1/items 的 limit 上限就是 100（实测 101 及以上
+// 返回 400），所以这里拦住并给出清楚提示，而不是把一个 400 丢给用户。
+const wikiLimitMax = 100
+
+// 缺省条数：查一下校园动态通常十条左右就够了，不必每次拉满。
+const wikiLimitDefault = 30
 
 // wikiKeywordMin/Max 与服务端一致：q 需 2 到 200 个字符。
 const (
@@ -387,7 +390,7 @@ func addWikiLatest(group *cobra.Command, commands *registry) {
 	cmd.Flags().StringVar(&window, "window", "24h", "时间范围：24h 或 7d")
 	cmd.Flags().StringVar(&category, "category", "", "按分类筛选："+strings.Join(wikiCategories, "、"))
 	cmd.Flags().StringVar(&mode, "mode", "selected", "selected（精选）或 all（全部公开动态）")
-	cmd.Flags().IntVar(&limit, "limit", 10, fmt.Sprintf("最多返回条数，1 到 %d", wikiLimitMax))
+	cmd.Flags().IntVar(&limit, "limit", wikiLimitDefault, fmt.Sprintf("最多返回条数，1 到 %d", wikiLimitMax))
 	cmd.PreRunE = func(*cobra.Command, []string) error {
 		if err := validWikiWindow(window); err != nil {
 			return err
@@ -441,7 +444,7 @@ func addWikiSearch(group *cobra.Command, commands *registry) {
 	var limit int
 	cmd.Flags().StringVar(&window, "window", "7d", "时间范围：24h 或 7d")
 	cmd.Flags().StringVar(&category, "category", "", "按分类筛选："+strings.Join(wikiCategories, "、"))
-	cmd.Flags().IntVar(&limit, "limit", 10, fmt.Sprintf("最多返回条数，1 到 %d", wikiLimitMax))
+	cmd.Flags().IntVar(&limit, "limit", wikiLimitDefault, fmt.Sprintf("最多返回条数，1 到 %d", wikiLimitMax))
 	cmd.PreRunE = func(_ *cobra.Command, args []string) error {
 		if err := validWikiKeyword(strings.TrimSpace(args[0])); err != nil {
 			return err
