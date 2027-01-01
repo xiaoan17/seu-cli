@@ -54,6 +54,7 @@ seu-cli list                                 # 查看已接入的 20 项服务
 seu-cli spending --days 7                    # 查近 7 天校园卡消费与商户汇总
 seu-cli classrooms --campus 九龙湖 --building 教一  # 简称查当日空闲教室
 seu-cli notices digest --category 讲座        # 聚合全校公开讲座通知（免登录）
+seu-cli wiki latest --window 7d            # SEU Wiki 聚合的近 7 天校园动态（免登录）
 ```
 
 网页业务使用 MyGO 和系统 WebView。校园网自助用 `seu-cli login`，教务用 `seu-cli login --service ehall`。门户、校园卡、财务等命令可按 `schema` 提示加 `--interactive`，由本人完成认证。日常直接运行查询，无需先执行 `login`。普通会话不再按本地 24 小时强制失效，学校仍可要求重新认证。主动登录优先尝试后台单点登录，停在认证页时才显示窗口。详见[登录与会话](docs/reference.md#原生登录与会话)。
@@ -91,6 +92,7 @@ install -Dm755 dist/seu-cli-linux-amd64 "$HOME/.local/bin/seu-cli"
 | **财务 & 科研经费** | `finance bills \| invoices` · `finance reimbursements \| remuneration \| projects` | 缴费欠费与电子票据、在办/历史报销单、酬金发放与经费负责人余额 |
 | **校园网 · 报修 · 图书** | `network summary \| bills` · `repair history \| prepare` · `library loans \| rooms` | 网费流量账单、报修追踪与表单预填（交本人提交）、图书在借与研修间时段 |
 | **公开通知 & 门户** | `notices digest \| sync` · `portal apps \| tasks` · `campus calendar \| shuttle` | 免登录聚合全校多部门公告讲座、门户待办申请、校历与接驳车入口 |
+| **校园动态聚合** | `wiki latest \| search \| hot \| story` | 免登录查询 SEU Wiki 聚合的校园动态、热点与事件时间线 |
 
 ---
 

@@ -27,7 +27,7 @@ func TestNativeSurface(t *testing.T) {
 			Authentication string
 		}
 	}
-	if json.Unmarshal(out.Bytes(), &schema) != nil || len(schema.Commands) != 57 {
+	if json.Unmarshal(out.Bytes(), &schema) != nil || len(schema.Commands) != 61 {
 		t.Fatal("incomplete command surface")
 	}
 	var got []string
@@ -310,7 +310,11 @@ notices sources
 notices fetch
 notices sync
 notices list
-notices digest`
+notices digest
+wiki latest
+wiki search
+wiki hot
+wiki story`
 
 func TestDelayedSignIn(t *testing.T) {
 	script := `const assert = require("node:assert/strict");

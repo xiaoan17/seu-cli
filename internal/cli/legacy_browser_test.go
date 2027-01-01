@@ -283,6 +283,7 @@ func newRoot() *cobra.Command {
 	addActivities(root, &commands)
 	addEvaluation(root, &commands)
 	addNotices(root, &commands)
+	addWiki(root, &commands)
 	for _, spec := range commands {
 		if spec.authentication == "browser_session" && spec.command.Flags().Lookup("space") == nil {
 			new(sessionFlags).bind(spec.command, spec.command.Name())

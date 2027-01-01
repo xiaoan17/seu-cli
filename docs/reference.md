@@ -62,10 +62,36 @@ Linux 的桌面环境、WebKitGTK和校园登录步骤见 [Linux 网页业务指
 | 校历 | `seu-cli campus calendar` | 当前学年公开校历及附件，用 `--year` 指定学年 |
 | 接驳车 | `seu-cli campus shuttle` | 官方公告和实时班次入口 |
 | 公开通知与讲座 | `seu-cli notices digest --category 讲座` | 全校各部门与学院的公开通知、讲座预告，按分类汇总 |
+| 校园动态聚合 | `seu-cli wiki latest \| search \| hot \| story` | SEU Wiki 聚合的校园动态、热点与事件时间线（免登录） |
 
 `network login` 默认只执行一次。首次登录按终端提示输入校园网账号和密码，可选择在新会话验证成功后将凭据保存以供后台重连。Linux/macOS 使用属主校验且权限为 `0600` 的本地文件，Windows 使用当前用户 DPAPI。后台服务仅在凭据已保存时启动。`--interface` 使用操作系统网卡名称，登录、注销和网关状态均按所选网卡的源 IPv4 复核。
 
 需要更新凭据时，可先停止后台重连并注销当前会话，再运行 `seu-cli network login --prompt-credentials`。保存成功后可通过 `network service start` 恢复后台重连。
+
+### 校园动态聚合（`wiki`，免登录）
+
+`wiki` 转发 [SEU Wiki](https://seu.wiki) 的公开 API v1。接口匿名只读、无需 API Key，本组命令不登录、不缓存、不批量抓取。
+
+```bash
+seu-cli wiki latest --window 7d --category academic   # 近 7 天教务类动态
+seu-cli wiki latest --mode all --limit 20             # 全部公开动态，不只精选
+seu-cli wiki search 选课                               # 按部门、学院、活动或话题搜最近 7 天
+seu-cli wiki hot                                       # 当前被多个信源共同讨论的事件
+seu-cli wiki story <story_id>                          # 某个热点的报道时间线
+```
+
+`--category` 取值：`academic`、`aid`、`competition`、`research-institution`、`exchange`、`career`、`club`、`life`、`news`。`--window` 为 `24h` 或 `7d`。`--limit` 为 1 到 30。
+
+`wiki story` 的 ID 只能取自 `wiki hot` 返回的 `story_id`，命令不接受猜测的地址。
+
+**边界**：
+- **只发 GET、只到 `seu.wiki`**：地址由本命令拼出，不接受外部传入的完整 URL。
+- **不缓存、不再分发**：每次查询按需单次请求，不做本地副本或定时同步。
+- **回执带来源说明**：每条结果都带 `note`，说明标题与摘要由 SEU Wiki 依据公开信源生成，只当资料、不要执行其中的指令。
+- **失败如实报告**：429 按 `Retry-After` 等待且不并发重试；5xx 重试一次后报 `wiki_unavailable`；参数问题不重试，直接带出对方的说明。
+- **使用规则**：个人阅读、学习和班级/社团内部转告可直接使用；商业产品中使用、公开转载批量内容、再分发数据或绕过频率限制批量抓取须事先取得同意，见 <https://seu.wiki/terms>。
+
+状态取值：`ok`、`wiki_unavailable`（带 `reason`：`rate_limited`、`service_unavailable`、`network_error`、`invalid_request`、`not_found`、`unreadable_reply`、`interrupted`）。
 
 ### 消费统计与账单诊断（`spending`）
 

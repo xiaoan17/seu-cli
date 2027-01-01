@@ -311,10 +311,10 @@ async function lookupTask() { return null; }
 
 func TestSpendingOnlyFinishesNewSpaces(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
-		newSpace   string
-		wantCalls  int
-		wantSpace  bool
+		name      string
+		newSpace  string
+		wantCalls int
+		wantSpace bool
 	}{
 		{"closes newly created space", "true", 2, false},
 		{"keeps reused space", "false", 1, true},

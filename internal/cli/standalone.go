@@ -18,6 +18,7 @@ func RunStandalone(ctx context.Context, version string, invoke NativeOperation, 
 	root := baseRoot(version, &commands)
 	root.Short = "东南大学校园服务 · 原生 CLI"
 	addNotices(root, &commands)
+	addWiki(root, &commands)
 	addServices(root, &commands)
 	addCatalog(root, &commands)
 	addPortal(root, &commands)
