@@ -16,7 +16,7 @@ SEU_TEST_WEBVIEW=1 go test -count=1 -v ./native
 4. 分别核对网络查询、课表、考试和成绩。对其他站点先运行查询，按需选择支持的 `--interactive`。禁止实际支付、提交报修、操作预约或提交评教。
 5. 在隔离测试账号检查临时窗口、普通退出、忘记设备、过期、并发和退出后的静默恢复限制。不要将真实业务回执、Cookie、令牌、账号或认证链接写入测试日志。
 
-实测要点：课表页的行内动作由 jqx 网格处理，原生点击会被网格自己的处理器吞掉，CLI 用 jQuery 触发才能到达应用的委托处理函数；切学期走应用自己的「更改学年学期」对话框（下拉框 widget API + 确定按钮），不读学号、不自行发请求。页面声明「当前选择的学期课表暂未开放查询」时返回 `timetable_term_not_open`（约 2 秒），这不是读取失败；用 `--term` 查其他学期。详情表结构已实测为 `table.zero-grid` + 固定 11 列，`empty: true` 表示页面自己显示「没有数据显示！」。`academic exams`、`grades`、`balance`（含校园卡）已实测可用。
+实测要点：课表页的行内动作由 jqx 网格处理，原生点击会被网格自己的处理器吞掉，CLI 用 jQuery 触发才能到达应用的委托处理函数；切学期走应用自己的「更改学年学期」对话框（下拉框 widget API + 确定按钮），不读学号、不自行发请求。页面声明「当前选择的学期课表暂未开放查询」时返回 `timetable_term_not_open`（约 2 秒），这不是读取失败；用 `--term` 查其他学期。详情表结构已实测为 `table.zero-grid` + 固定 11 列，`empty: true` 表示页面自己显示「没有数据显示！」。另读 `#wsckbkc-index-table` 里的 `table.mtt_table1`（课程代码、课程名称两列）作为 `pending`；该表不存在即没有未生成课表的课程。`academic exams`、`grades`、`balance`（含校园卡）已实测可用。
 
 ## macOS 钥匙串与安装包
 

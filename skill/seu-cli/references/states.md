@@ -37,6 +37,7 @@
 | `exams_table_unverified` / `exams_rows_unverified` | 表格或行结构与实测不符 |
 | `timetable_entry_unverified` | 入口页没有唯一可见的「课表查看」链接 |
 | `timetable_table_unverified` / `timetable_rows_unverified` | 详情表或行结构与实测不符 |
+| `pending_table_unverified` / `pending_rows_unverified` | 未生成课表课程的表格或行结构与实测不符 |
 
 `exams` 返回 `empty: true` 才是服务端声明的「本学期没有考试」。
 

@@ -24,6 +24,10 @@ const timetableHeaders = [
 const timetableTableSelector = "table.zero-grid";
 const timetableColspan = "11";
 const timetableEmptyText = "没有数据显示！";
+// 未生成课表课程：应用自己渲染在 #wsckbkc-index-table 里的两列表格；
+// 没有未生成课程时应用不显示它。
+const timetablePendingSelector = "#wsckbkc-index-table table.mtt_table1";
+const timetablePendingHeaders = ["课程代码", "课程名称"];
 // 空状态与有记录都要求本页面有同源 xswsckbkc.do 的 2xx 响应。
 const timetableListPath = "/gsapp/sys/kbcxappseu/modules/xskcb/xswsckbkc.do";
 // 普通行的 11 个可见 td 与表头一一对应；只读这些显示列，不读证件号，
@@ -271,7 +275,42 @@ function timetableDetailView({ origin, path, listPath, tableSelector, expected, 
   }
   const requests = performance.getEntriesByType("resource").filter(request => verifiedRequest(request, origin, listPath));
   if (!requests.length) return { state: "empty_unverified" };
+  const pending = timetablePendingView();
+  if (pending.state !== "ok") return { state: pending.state };
   // 只回传学年与季节：label 属于页面文案，不进结果。
   const now = timetableCurrentTerm();
-  return { state: "ok", scope: "course_table_headers", headers, empty: markers.length === 1, courses, term: now ? { year: now.year, season: now.season } : null };
+  return {
+    state: "ok", scope: "course_table_headers", headers,
+    empty: markers.length === 1, courses, pending: pending.courses,
+    term: now ? { year: now.year, season: now.season } : null
+  };
+}
+
+// 未生成课表课程：只读唯一可见的那张两列表格，表头必须精确一致，每行恰两个
+// 可见单元格且单元格内无链接，课程名称不能为空。表格不存在就是没有未生成课程。
+function timetablePendingView() {
+  const text = node => (node.textContent ?? "").trim().replace(/\s+/g, " ");
+  const visible = node => node.getClientRects().length > 0;
+  const tables = [...document.querySelectorAll(timetablePendingSelector)].filter(visible);
+  if (!tables.length) return { state: "ok", courses: [] };
+  if (tables.length !== 1) return { state: "pending_table_unverified" };
+  const rows = [...tables[0].querySelectorAll("tr")].filter(visible);
+  const head = rows.find(row => row.querySelector("th"));
+  if (!head) return { state: "pending_table_unverified" };
+  const headers = [...head.querySelectorAll("th")].map(text);
+  if (headers.length !== timetablePendingHeaders.length ||
+      headers.some((value, index) => value !== timetablePendingHeaders[index])) {
+    return { state: "pending_table_unverified" };
+  }
+  const courses = [];
+  for (const row of rows) {
+    if (row.querySelector("th")) continue;
+    const cells = [...row.querySelectorAll("td")].filter(visible);
+    if (cells.length !== 2) return { state: "pending_rows_unverified" };
+    if (cells.some(cell => cell.querySelector("a"))) return { state: "pending_rows_unverified" };
+    const course = { course_code: text(cells[0]), course_name: text(cells[1]) };
+    if (!course.course_name) return { state: "pending_rows_unverified" };
+    courses.push(course);
+  }
+  return { state: "ok", courses };
 }

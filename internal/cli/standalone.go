@@ -165,7 +165,11 @@ func NativeAcademicReport(action, raw, requestedTerm string) map[string]any {
 	case "timetable":
 		r, err := decodeAcademicTimetable(reply, requestedTerm)
 		if err == nil {
-			return map[string]any{"state": "ok", "entry": r.Entry, "scope": r.Scope, "term": r.Term, "headers": r.Headers, "empty": r.Empty, "courses": r.Courses, "count": len(r.Courses)}
+			pending := r.Pending
+			if pending == nil {
+				pending = []academicPendingCourse{}
+			}
+			return map[string]any{"state": "ok", "entry": r.Entry, "scope": r.Scope, "term": r.Term, "headers": r.Headers, "empty": r.Empty, "courses": r.Courses, "count": len(r.Courses), "pending": pending, "pending_count": len(pending)}
 		}
 	case "exams":
 		r, err := decodeAcademicExams(reply)

@@ -61,17 +61,25 @@ type academicCourse struct {
 	Remark     string `json:"remark"`
 }
 
+// A course the school has not generated a timetable for: the two columns the
+// application itself shows.
+type academicPendingCourse struct {
+	CourseCode string `json:"course_code"`
+	CourseName string `json:"course_name"`
+}
+
 // The timetable reply carries no term: the term is never inferred from the page
 // body. With an explicit --term the page's own term must be the one asked for.
 type academicTimetableReply struct {
-	State   string           `json:"state"`
-	Entry   string           `json:"entry"`
-	Scope   string           `json:"scope"`
-	Headers []string         `json:"headers"`
-	Empty   bool             `json:"empty"`
-	Courses []academicCourse `json:"courses"`
-	Term    *academicTerm    `json:"term"`
-	Space   json.RawMessage  `json:"space"`
+	State   string                  `json:"state"`
+	Entry   string                  `json:"entry"`
+	Scope   string                  `json:"scope"`
+	Headers []string                `json:"headers"`
+	Empty   bool                    `json:"empty"`
+	Courses []academicCourse        `json:"courses"`
+	Pending []academicPendingCourse `json:"pending"`
+	Term    *academicTerm           `json:"term"`
+	Space   json.RawMessage         `json:"space"`
 }
 
 // The measured fixed header of the detail table, in order.
@@ -152,6 +160,11 @@ func decodeAcademicTimetable(reply browserReply, requestedTerm string) (academic
 	}
 	if !slices.Equal(decoded.Headers, academicTimetableHeaders) {
 		return decoded, unverifiable
+	}
+	for _, pending := range decoded.Pending {
+		if strings.TrimSpace(pending.CourseName) == "" {
+			return decoded, unverifiable
+		}
 	}
 	if decoded.Courses == nil || decoded.Empty != (len(decoded.Courses) == 0) {
 		return decoded, unverifiable

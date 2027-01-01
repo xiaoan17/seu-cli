@@ -566,7 +566,7 @@ func probeContract(p *mygo.Page, site site, report string) {
     try { const r = await fetch(url, { credentials: "same-origin" }); return { path, text: await r.text() }; }
     catch (e) { return { path, text: "" }; }
   })).then(sources => {
-    const needles = ["kbkfrqCheck", "isKfcx", "kbSfkfSpan", "暂未开放查询", "xskcbck"];
+    const needles = ["initWsckbkc", "mtt_table1", "wsckbkc", "xswsckbkc"];
     const hits = [];
     for (const needle of needles) {
       let found = 0;

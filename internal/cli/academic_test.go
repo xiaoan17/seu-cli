@@ -209,3 +209,87 @@ console.log(JSON.stringify({ steps, again, picked, missing, clicks: triggered.le
 		t.Fatal(result)
 	}
 }
+
+func TestAcademicTimetablePendingCourses(t *testing.T) {
+	result := surveyBrowserScript(t, readAcademicScript(), `
+const cell = (text, link) => ({
+  textContent: text,
+  getClientRects: () => [{ width: 1, height: 1 }],
+  querySelector: selector => (selector === "a" && link ? {} : null),
+});
+const row = cells => ({
+  getClientRects: () => [{ width: 1, height: 1 }],
+  querySelector: selector => (selector === "th" ? (cells.th ? {} : null) : null),
+  querySelectorAll: selector => (selector === "th" ? (cells.th ?? []) : (selector === "td" ? (cells.td ?? []) : [])),
+});
+const table = rows => ({ getClientRects: () => [{ width: 1, height: 1 }], querySelectorAll: selector => (selector === "tr" ? rows : []) });
+const head = row({ th: [cell("课程代码"), cell("课程名称")] });
+const good = row({ td: [cell("CS101"), cell("测试课程")] });
+const withLink = row({ td: [cell("CS102", true), cell("带链接课程")] });
+const nameless = row({ td: [cell("CS103"), cell("   ")] });
+const wrongHead = row({ th: [cell("课程代码"), cell("任课教师")] });
+const setTable = t => { document = { querySelectorAll: selector => (selector === timetablePendingSelector ? (t ? [t] : []) : []) }; };
+setTable(null);
+const absent = timetablePendingView();
+setTable(table([head, good]));
+const one = timetablePendingView();
+setTable(table([head, good, good]));
+const two = timetablePendingView();
+setTable(table([head, withLink]));
+const linked = timetablePendingView();
+setTable(table([head, nameless]));
+const blank = timetablePendingView();
+setTable(table([wrongHead, good]));
+const wrong = timetablePendingView();
+console.log(JSON.stringify({ absent, one, two, linked, blank, wrong }));
+`)
+	state := func(key string) string {
+		value, _ := result[key].(map[string]any)
+		state, _ := value["state"].(string)
+		return state
+	}
+	courses := func(key string) []any {
+		value, _ := result[key].(map[string]any)
+		list, _ := value["courses"].([]any)
+		return list
+	}
+	if state("absent") != "ok" || len(courses("absent")) != 0 {
+		t.Fatal(result)
+	}
+	if state("one") != "ok" || len(courses("one")) != 1 {
+		t.Fatal(result)
+	}
+	first := courses("one")[0].(map[string]any)
+	if first["course_code"] != "CS101" || first["course_name"] != "测试课程" || len(first) != 2 {
+		t.Fatal(result)
+	}
+	if state("two") != "ok" || len(courses("two")) != 2 {
+		t.Fatal(result)
+	}
+	if state("linked") != "pending_rows_unverified" || state("blank") != "pending_rows_unverified" || state("wrong") != "pending_table_unverified" {
+		t.Fatal(result)
+	}
+}
+
+func TestAcademicTimetablePendingReport(t *testing.T) {
+	headers, err := json.Marshal(academicTimetableHeaders)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := `{"state":"ok","scope":"course_table_headers","headers":` + string(headers) + `,"empty":true,"courses":[],`
+	report := NativeAcademicReport("timetable", base+`"pending":[{"course_code":"CS101","course_name":"测试课程"}]}`, "")
+	if report["state"] != "ok" || report["pending_count"] != 1 {
+		t.Fatal(report)
+	}
+	pending := report["pending"].([]academicPendingCourse)
+	if len(pending) != 1 || pending[0].CourseCode != "CS101" || pending[0].CourseName != "测试课程" {
+		t.Fatal(report)
+	}
+	if NativeAcademicReport("timetable", base+`"pending":[{"course_code":"CS101","course_name":"  "}]}`, "")["state"] == "ok" {
+		t.Fatal("a pending course without a name was accepted")
+	}
+	plain := NativeAcademicReport("timetable", base+`"pending":null}`, "")
+	if plain["state"] != "ok" || plain["pending_count"] != 0 {
+		t.Fatal(plain)
+	}
+}
