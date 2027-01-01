@@ -1,6 +1,14 @@
 
 const portalOrigin = "https://i.seu.edu.cn";
+// 门户外壳的两个合法落点。直接打开 /index.html 时，页面的 axios 响应拦截器会因
+// WKWebView 不给响应头而抛出 TypeError（e.headers），SPA 挂载不出来；走统一认证的
+// /login 入口会先拿 ticket 再回到这两个落点之一，此时应用中心正常渲染。两者是同一份
+// 文档（实测字节数一致），只是落点由服务端决定，所以都必须接受。
 const portalHomePath = "/index.html";
+const portalAltHomePath = "/default/index.html";
+const portalHomePaths = [portalHomePath, portalAltHomePath];
+// 能稳定挂载门户外壳的入口。
+const portalSignonURL = "https://i.seu.edu.cn/login";
 // 应用中心入口与内容都在这个同源 iframe 里。
 const portalFramePath = "/SYS_TEMPLATE_DESIGN/pc/index.html";
 const portalFrameRoot = "/SYS_TEMPLATE_DESIGN/";
@@ -39,7 +47,7 @@ function portalHost(origin) {
 // 函数体自包含（page.evaluate 不传闭包），常量经参数传入。
 function portalEntryView(spec) {
   if (location.origin !== spec.origin) return { state: "origin_unverified" };
-  if (location.pathname !== spec.homePath) return { state: "route_unverified" };
+  if (!spec.homePaths.includes(location.pathname)) return { state: "route_unverified" };
   const docs = [];
   for (const frame of document.querySelectorAll("iframe")) {
     let view = null;
@@ -61,7 +69,7 @@ function portalEntryView(spec) {
 // active 用来确认当前就是应用中心，而不是另一个同样带卡片的结果页。
 function portalPanelView(spec) {
   if (location.origin !== spec.origin) return { state: "origin_unverified" };
-  if (location.pathname !== spec.homePath) return { state: "route_unverified" };
+  if (!spec.homePaths.includes(location.pathname)) return { state: "route_unverified" };
   const panels = [];
   for (const frame of document.querySelectorAll("iframe")) {
     let view = null;
@@ -94,7 +102,7 @@ function portalPanelView(spec) {
 // 眼前的输入框仍是提交搜索的那一个。
 function portalSearch(spec) {
   if (location.origin !== spec.origin) return { state: "origin_unverified" };
-  if (location.pathname !== spec.homePath) return { state: "route_unverified" };
+  if (!spec.homePaths.includes(location.pathname)) return { state: "route_unverified" };
   let target = null;
   let panels = 0;
   for (const frame of document.querySelectorAll("iframe")) {
@@ -131,7 +139,7 @@ function portalSearch(spec) {
 // 空结果必须同时出现真实的「未找到相关服务」标记。
 function portalResultsView(spec) {
   if (location.origin !== spec.origin) return { state: "origin_unverified" };
-  if (location.pathname !== spec.homePath) return { state: "route_unverified" };
+  if (!spec.homePaths.includes(location.pathname)) return { state: "route_unverified" };
   let doc = null;
   let panels = 0;
   for (const frame of document.querySelectorAll("iframe")) {
@@ -163,7 +171,17 @@ function portalResultsView(spec) {
     const value = input.value;
     // 空词查询读到旧关键词的结果属于不可核验，而不是「未过滤的一批」。
     if (value !== spec.keyword) return { state: "keyword_unverified", value_length: value.length };
-    if ([...card.querySelectorAll('[class*="loading"]')].some(node => node.getClientRects().length)) return null;
+    // 只有真正还盖在页面上的加载指示才算加载中；逐级向上累计可见性，
+    // 避免把 opacity 已经为 0 的残留元素当成还在加载。
+    const loadingShown = node => {
+      if (!node.getClientRects().length) return false;
+      for (let ancestor = node; ancestor; ancestor = ancestor.parentElement) {
+        const style = getComputedStyle(ancestor);
+        if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) return false;
+      }
+      return true;
+    };
+    if ([...card.querySelectorAll('[class*="loading"]')].some(loadingShown)) return null;
   }
   const services = [...card.querySelectorAll(".favoriteapp-center .we-tooltip.item")]
     .filter(node => node.getClientRects().length > 0)
@@ -248,14 +266,14 @@ async function readPortal(page, keyword, timeout = 12000) {
     || await atLogin(page);
   let current = await page.evaluate(portalRoute).catch(() => null);
   if (await atAuth(current)) return { state: "login_required" };
-  if (current.origin !== portalOrigin || current.path !== portalHomePath) {
+  if (current.origin !== portalOrigin || !portalHomePaths.includes(current.path)) {
     // 回到独立的起始页，避免沿用上一次查询留下的页面状态。
     await open(page, input.url);
     current = await page.evaluate(portalRoute).catch(() => null);
     if (await atAuth(current)) return { state: "login_required" };
   }
   const panelSpec = {
-    origin: portalOrigin, homePath: portalHomePath, frameRoot: portalFrameRoot,
+    origin: portalOrigin, homePaths: portalHomePaths, frameRoot: portalFrameRoot,
     placeholder: portalInputPlaceholder, label: portalEntryLabel, mark: portalSearchMark,
   };
   const panelReady = view => view.state === "ok" && view.active === 1;
@@ -263,7 +281,7 @@ async function readPortal(page, keyword, timeout = 12000) {
   let panel = await page.evaluate(portalPanelView, panelSpec).catch(() => null);
   if (!panel || !panelReady(panel)) {
     const entry = await awaitPortalView(page, portalEntryView, {
-      origin: portalOrigin, homePath: portalHomePath,
+      origin: portalOrigin, homePaths: portalHomePaths,
       framePath: portalFramePath, label: portalEntryLabel,
     }, timeout, view => view.state === "ok");
     if (entry.state !== "ok") return entry;

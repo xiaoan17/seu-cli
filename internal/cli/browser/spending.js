@@ -1,10 +1,14 @@
 
 function billingView({ origin, pageNumber, previousLoad, previousRows }) {
   if (location.origin !== origin) return null;
+  // 实测：WKWebView 的 resource timing 不提供 responseStatus。引擎给出状态码时要求 2xx；
+  // 没有状态码时只要求该请求确实完成（responseEnd > 0）。
   const requestCount = performance.getEntriesByType("resource").filter(request =>
     request.name.startsWith(origin + "/")
     && ["xmlhttprequest", "fetch"].includes(request.initiatorType)
-    && request.responseStatus >= 200 && request.responseStatus < 300).length;
+    && (typeof request.responseStatus === "number"
+      ? request.responseStatus >= 200 && request.responseStatus < 300
+      : request.responseEnd > 0)).length;
   const load = { documentStarted: performance.timeOrigin, requestCount };
   if (pageNumber === 0) return load;
   if (location.pathname !== "/campus-card-pc/billing") return null;
@@ -16,7 +20,19 @@ function billingView({ origin, pageNumber, previousLoad, previousRows }) {
   const totalText = readText(document.querySelector(".el-pagination__total"));
   const totalMatch = totalText.match(/^共\s*(\d+)\s*条$/);
   const total = totalMatch ? Number(totalMatch[1]) : null;
-  const pending = [...document.querySelectorAll(".el-loading-mask")].some(node => node.getClientRects().length);
+  // 只有真正还盖在表格上的遮罩才算加载中。实测账单表格渲染完后，.el-loading-mask
+  // 会停在淡出动画的末帧：它自身 opacity 已经是 0，但仍占满整个表格区域，
+  // getClientRects() 照样返回 1，只看它会把已就绪的一页当成 still_loading。
+  // 逐级向上累计可见性即可区分。
+  const maskShown = node => {
+    if (!node.getClientRects().length) return false;
+    for (let ancestor = node; ancestor; ancestor = ancestor.parentElement) {
+      const style = getComputedStyle(ancestor);
+      if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) return false;
+    }
+    return true;
+  };
+  const pending = [...document.querySelectorAll(".el-loading-mask")].some(maskShown);
   if (!table || pending || total === null) return null;
 
   const next = document.querySelector(".el-pagination .btn-next");
@@ -44,7 +60,16 @@ function billingBlock({ origin, pageNumber, previousRows }) {
   if (location.pathname !== "/campus-card-pc/billing") return "path_not_billing";
   const table = document.querySelector(".el-table");
   if (!table) return "table_missing";
-  if ([...document.querySelectorAll(".el-loading-mask")].some(node => node.getClientRects().length)) return "still_loading";
+  // 与 billingView 同一把尺子：opacity 已经为 0 的淡出残留遮罩不算加载中。
+  const maskShown = node => {
+    if (!node.getClientRects().length) return false;
+    for (let ancestor = node; ancestor; ancestor = ancestor.parentElement) {
+      const style = getComputedStyle(ancestor);
+      if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) return false;
+    }
+    return true;
+  };
+  if ([...document.querySelectorAll(".el-loading-mask")].some(maskShown)) return "still_loading";
   const readText = node => node?.innerText.trim().replace(/\s+/g, " ") ?? "";
   const totalMatch = readText(document.querySelector(".el-pagination__total")).match(/^共\s*(\d+)\s*条$/);
   if (!totalMatch) return "pagination_total_unparsed";

@@ -49,7 +49,10 @@ function historyView({ origin, recordPath, wanted, baseline, listPath, params })
   const entries = performance.getEntriesByType("resource").filter(request => {
     if (request.startTime < startedAt || request.responseEnd <= 0) return false;
     if (!["xmlhttprequest", "fetch"].includes(request.initiatorType)) return false;
-    if (!(request.responseStatus >= 200 && request.responseStatus < 300)) return false;
+    // 实测：WKWebView 的 resource timing 不提供 responseStatus。引擎给出状态码时要求 2xx；
+    // 没有状态码时只要求该请求确实完成（responseEnd > 0，上一行已保证）。两种情况都
+    // 必须同源且路径精确等于业务列表接口。
+    if (typeof request.responseStatus === "number" && !(request.responseStatus >= 200 && request.responseStatus < 300)) return false;
     let url;
     try { url = new URL(request.name); } catch { return false; }
     if (url.origin !== origin || url.pathname !== listPath) return false;
@@ -63,7 +66,19 @@ function historyView({ origin, recordPath, wanted, baseline, listPath, params })
   const tabs = [...document.querySelectorAll(".u-tab-item")];
   const selected = tabs.filter(tab => getComputedStyle(tab).fontWeight === "700");
   if (selected.length !== 1 || selected[0].textContent.trim() !== wanted) return null;
-  if ([...document.querySelectorAll('[class*="loading"]')].some(node => node.getClientRects().length)) return null;
+  // 只有真正还盖在页面上的加载指示才算加载中。实测 uni-app 的 toast 图标
+  // （uni-icon_toast uni-loading）在淡出动画结束后仍留在 DOM 里：祖先 UNI-TOAST 的
+  // opacity 已经是 0，但它自身仍有 layout box，getClientRects() 照样返回 1，
+  // 只看它会把已经渲染完的列表当成还在加载。逐级向上累计可见性即可区分。
+  const loadingShown = node => {
+    if (!node.getClientRects().length) return false;
+    for (let ancestor = node; ancestor; ancestor = ancestor.parentElement) {
+      const style = getComputedStyle(ancestor);
+      if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) return false;
+    }
+    return true;
+  };
+  if ([...document.querySelectorAll('[class*="loading"]')].some(loadingShown)) return null;
   const emptyNode = document.querySelector(".empty .no-data-text");
   const emptyText = emptyNode && emptyNode.getClientRects().length ? emptyNode.textContent.trim() : null;
   const readRecord = box => {
@@ -295,7 +310,17 @@ function historyDetailTarget({ wanted }) {
 function historyDetailView({ origin, detailPath, fields: wanted, progressPath, baseline }) {
   if (location.origin !== origin) return { state: "origin_unverified", path: location.pathname };
   if (location.pathname !== detailPath) return { state: "route_unverified", path: location.pathname };
-  if ([...document.querySelectorAll('[class*="loading"]')].some(node => node.getClientRects().length)) return null;
+  // 只有真正还盖在页面上的加载指示才算加载中；实测 uni-app 的 toast 图标淡出后仍留在
+  // DOM 里（祖先 opacity 为 0，但它自身仍有 layout box），只看 getClientRects() 会误判。
+  const loadingShown = node => {
+    if (!node.getClientRects().length) return false;
+    for (let ancestor = node; ancestor; ancestor = ancestor.parentElement) {
+      const style = getComputedStyle(ancestor);
+      if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) return false;
+    }
+    return true;
+  };
+  if ([...document.querySelectorAll('[class*="loading"]')].some(loadingShown)) return null;
   const fields = {};
   for (const label of document.querySelectorAll(".min-label")) {
     const name = label.textContent.trim().replace(/[：:]$/, "");
@@ -311,7 +336,9 @@ function historyDetailView({ origin, detailPath, fields: wanted, progressPath, b
   const replied = performance.getEntriesByType("resource").some(request => {
     if (request.startTime < startedAt || request.responseEnd <= 0) return false;
     if (!["xmlhttprequest", "fetch"].includes(request.initiatorType)) return false;
-    if (!(request.responseStatus >= 200 && request.responseStatus < 300)) return false;
+    // 实测：WKWebView 的 resource timing 不提供 responseStatus。引擎给出状态码时要求 2xx；
+    // 没有状态码时只要求该请求确实完成（responseEnd > 0，上一行已保证）。
+    if (typeof request.responseStatus === "number" && !(request.responseStatus >= 200 && request.responseStatus < 300)) return false;
     let url;
     try { url = new URL(request.name); } catch { return false; }
     // 只比 origin 与 pathname；这条请求的 query 不读、不回传。

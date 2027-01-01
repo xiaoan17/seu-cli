@@ -270,10 +270,12 @@ function roomsOccupancyView({ origin, date, reservePath, resvDates, baseline }) 
   const startedAt = baseline?.documentStarted === performance.timeOrigin ? baseline.startedAt : 0;
   // 必须是页面自己发出的那条同源 2xx；只比 origin、pathname 与我们请求的日期，
   // 这条请求的其它 query 一律不读、不回传。
+  // 实测：WKWebView 的 resource timing 不提供 responseStatus。引擎给出状态码时要求 2xx；
+  // 没有状态码时只要求该请求确实完成（responseEnd > 0，下一行已保证）。
   const replied = performance.getEntriesByType("resource").some(request => {
     if (request.startTime < startedAt || request.responseEnd <= 0) return false;
     if (!["xmlhttprequest", "fetch"].includes(request.initiatorType)) return false;
-    if (!(request.responseStatus >= 200 && request.responseStatus < 300)) return false;
+    if (typeof request.responseStatus === "number" && !(request.responseStatus >= 200 && request.responseStatus < 300)) return false;
     let url;
     try { url = new URL(request.name); } catch { return false; }
     return url.origin === origin && url.pathname === reservePath

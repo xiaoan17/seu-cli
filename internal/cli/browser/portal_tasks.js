@@ -48,7 +48,10 @@ function tasksView({ origin, path, wanted, baseline, listPath, params, emptyText
   const entries = performance.getEntriesByType("resource").filter(request => {
     if (request.startTime < startedAt || request.responseEnd <= 0) return false;
     if (!["xmlhttprequest", "fetch"].includes(request.initiatorType)) return false;
-    if (!(request.responseStatus >= 200 && request.responseStatus < 300)) return false;
+    // 实测：WKWebView 的 resource timing 不提供 responseStatus。引擎给出状态码时要求 2xx；
+    // 没有状态码时只要求该请求确实完成（responseEnd > 0，上一行已保证）。两种情况都
+    // 必须同源且路径精确等于业务列表接口。
+    if (typeof request.responseStatus === "number" && !(request.responseStatus >= 200 && request.responseStatus < 300)) return false;
     let url;
     try { url = new URL(request.name); } catch { return false; }
     if (url.origin !== origin || url.pathname !== listPath) return false;
@@ -60,7 +63,19 @@ function tasksView({ origin, path, wanted, baseline, listPath, params, emptyText
   const tabs = [...document.querySelectorAll(selector)];
   const selected = tabs.filter(tab => tab.classList.contains(active));
   if (selected.length !== 1 || selected[0].textContent.trim() !== wanted) return null;
-  if ([...document.querySelectorAll('[class*="loading"]')].some(node => node.getClientRects().length)) return null;
+  // 只有真正还盖在页面上的加载指示才算加载中。实测 uni-app 的 toast 图标
+  // （uni-icon_toast uni-loading）在淡出动画结束后仍留在 DOM 里：祖先 UNI-TOAST 的
+  // opacity 已经是 0，但它自身仍有 layout box，getClientRects() 照样返回 1，
+  // 只看它会把已经渲染完的列表当成还在加载。逐级向上累计可见性即可区分。
+  const loadingShown = node => {
+    if (!node.getClientRects().length) return false;
+    for (let ancestor = node; ancestor; ancestor = ancestor.parentElement) {
+      const style = getComputedStyle(ancestor);
+      if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) return false;
+    }
+    return true;
+  };
+  if ([...document.querySelectorAll('[class*="loading"]')].some(loadingShown)) return null;
   const emptyNode = document.querySelector(".common-empty");
   const emptyTextSeen = emptyNode && emptyNode.getClientRects().length
     ? emptyNode.textContent.trim() : null;

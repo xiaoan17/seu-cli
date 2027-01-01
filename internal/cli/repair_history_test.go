@@ -450,6 +450,7 @@ const reset = patch => {
     records: [], nextRecords: [], initialRecords: [], mismatch: false, initialLoadedBeforeSwitch: false,
     page: 1, pages: {}, lastPage: 0, scrolls: [], detailFields: [], detailProgress: [],
     nextDetailFields: [], nextDetailProgress: [], progressPending: false,
+    fadedLoading: false,
   }, patch);
   if (state.path === recordPath) state.entries.push(listResource(state.selected, 1, 35));
 };
@@ -491,7 +492,13 @@ define("performance", () => ({
   now: () => state.clock,
   getEntriesByType: () => state.entries.slice(),
 }));
-define("getComputedStyle", () => node => ({ fontWeight: node.weight }));
+// historyView 逐级向上累计可见性以区分已淡出的加载指示，所以也要给出这三个属性。
+define("getComputedStyle", () => node => ({
+  fontWeight: node.weight,
+  display: node.style?.display ?? "block",
+  visibility: node.style?.visibility ?? "visible",
+  opacity: node.style?.opacity ?? "1",
+}));
 define("window", () => ({
   scrollTo: (x, y) => {
     state.scrolls.push(y);
@@ -517,7 +524,18 @@ define("document", () => ({
     if (sel === ".u-tab-item") {
       return tabLabels.map(text => ({ textContent: text, weight: text === state.selected ? "700" : "400" }));
     }
-    if (sel === '[class*="loading"]') return state.loading ? [visible] : [];
+    if (sel === '[class*="loading"]') {
+      // 实测 uni-app 的 toast 图标淡出后仍留在 DOM 里：祖先 opacity 已经是 0，
+      // 但它自身仍有 layout box，getClientRects() 照样返回 1。
+      if (state.fadedLoading) {
+        return [{
+          getClientRects: () => [1],
+          parentElement: { style: { display: "block", visibility: "visible", opacity: "0" }, parentElement: null },
+          style: { display: "block", visibility: "visible", opacity: "1" },
+        }];
+      }
+      return state.loading ? [visible] : [];
+    }
     if (sel === ".recordBox .recordList") return state.records;
     if (sel === ".min-label") return state.detailFields;
     if (sel === ".lineList") return state.detailProgress;
@@ -644,6 +662,8 @@ async function scenarios() {
     await scenario("stale", { mismatch: true, records: oneRecord(), empty: false }, "办理中"),
     await scenario("wrong evaluation status", { mismatch: true, selected: "已评价" }, "待评价"),
     await scenario("loading", { loading: true }, "办理中"),
+    // 加载指示已经淡出（祖先 opacity 0）但仍占位：不能把已渲染的列表当成还在加载。
+    await scenario("faded loading", { fadedLoading: true, nextRecords: oneRecord() }, "办理中"),
     await scenario("origin", { origin: "https://jsjb.example.com" }, "办理中"),
     await scenario("route", { path: "/login" }, "办理中"),
     await scenario("tab", {}, "已归档"),
@@ -725,7 +745,7 @@ async function scenarios() {
 		Scrolls                                     int
 		Page                                        int
 	}
-	if err := json.Unmarshal(output, &outcomes); err != nil || len(outcomes) != 25 {
+	if err := json.Unmarshal(output, &outcomes); err != nil || len(outcomes) != 26 {
 		t.Fatalf("browser script returned %q: %v", output, err)
 	}
 	byName := map[string]int{}
@@ -748,6 +768,10 @@ async function scenarios() {
 	}
 	if got := outcomes[byName["cold default"]]; got.State != "ok" || len(got.Records) != 1 {
 		t.Fatalf("fresh default list: %+v", got)
+	}
+	// 已经淡出的加载指示不能把已渲染的列表当成还在加载。
+	if got := outcomes[byName["faded loading"]]; got.State != "ok" || len(got.Records) != 1 {
+		t.Fatalf("faded loading scenario: %+v", got)
 	}
 	for name, state := range map[string]string{
 		"empty": "empty", "stale": "stale_unverified", "loading": "stale_unverified",

@@ -352,3 +352,70 @@ func TestSpendingOnlyFinishesNewSpaces(t *testing.T) {
 		})
 	}
 }
+
+// 实测账单表格渲染完后，.el-loading-mask 会停在淡出动画的末帧：它自身 opacity 已经是 0，
+// 但仍占满整个表格区域，getClientRects() 照样返回 1。只看它会把已就绪的一页当成
+// still_loading，所以必须逐级向上累计可见性。
+func TestSpendingIgnoresFadedLoadingMask(t *testing.T) {
+	const fixture = `
+const input = { card_origin: "https://card.example", start: "2024-03-04", end: "2024-03-04", today: "2024-03-04" };
+const location = { origin: input.card_origin, pathname: "/campus-card-pc/billing" };
+const text = innerText => ({ innerText });
+let loaded = false;
+const performance = { timeOrigin: 1, getEntriesByType: () => loaded
+  ? [{ name: input.card_origin + "/billing", initiatorType: "fetch", responseStatus: 200 }] : [] };
+const headers = ["内容", "金额", "支付方式", "入账时间"].map(text);
+const cells = ["测试餐费", "-1.00", "校园卡", "今天 08:00:00"].map(text);
+const table = {
+  querySelectorAll(selector) {
+    if (selector === ".el-table__header-wrapper th:not(.gutter)") return headers;
+    if (selector === ".el-table__header-wrapper th") return [...headers, text("")];
+    return [{ cells }];
+  },
+};
+const nodes = {
+  ".el-table": table, ".el-pagination__total": text("共 1 条"),
+  ".el-pager .active": text("1"), ".el-pagination .btn-next": { disabled: true },
+};
+// 遮罩的祖先链与样式由用例给出。
+const mask = (style, parent) => ({
+  getClientRects: () => [1], parentElement: parent ?? null,
+  style: { display: "block", visibility: "visible", opacity: "1", ...style },
+});
+globalThis.getComputedStyle = target => target.style;
+const document = {
+  querySelector: selector => nodes[selector] ?? null,
+  querySelectorAll: selector => selector === ".el-loading-mask" ? [MASK] : [],
+};
+const page = {
+  async click() { loaded = true; },
+  async waitForFunction() {},
+  async evaluate(fn, arg) { return fn(arg); },
+};
+async function lookupTask() { return null; }
+async function atLogin() { return false; }
+`
+	for _, test := range []struct {
+		name, mask string
+		state      string
+		reason     string
+	}{
+		{"a visible mask", `mask({})`, "billing_unavailable", "still_loading"},
+		{"its own opacity is 0", `mask({ opacity: "0" })`, "ok", ""},
+		{"a transparent ancestor", `mask({}, mask({ opacity: "0" }))`, "ok", ""},
+		{"a display:none ancestor", `mask({}, mask({ display: "none" }))`, "ok", ""},
+		{"a visibility:hidden ancestor", `mask({}, mask({ visibility: "hidden" }))`, "ok", ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			reply := spendingScript(t, strings.Replace(fixture, "MASK", test.mask, 1))
+			if reply.state() != test.state {
+				t.Fatalf("state = %q, want %q: %s", reply.state(), test.state, reply)
+			}
+			var reason string
+			_ = json.Unmarshal(reply["reason"], &reason)
+			if reason != test.reason {
+				t.Fatalf("reason = %q, want %q: %s", reason, test.reason, reply)
+			}
+		})
+	}
+}

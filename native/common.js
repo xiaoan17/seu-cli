@@ -155,6 +155,12 @@ async function open(page, url) {
   return atLogin(page);
 }
 
+// 门户外壳的入口。实测直接打开 /index.html 时，页面的 axios 响应拦截器会因 WKWebView
+// 不给响应头而抛出 TypeError（e.headers），SPA 挂载不出来，应用中心 iframe 停在
+// about:blank；走统一认证的 /login 会先拿 ticket 再回到 /index.html 或
+// /default/index.html，此时应用中心正常渲染。两者是同一份文档。
+const portalEntry = "https://i.seu.edu.cn/login";
+
 async function openCampusCard(portal) {
   const portalIsReady = acceptLogin => {
     if (acceptLogin && document.querySelector('input[type="password"]')) return true;
@@ -168,7 +174,7 @@ async function openCampusCard(portal) {
     return matches.length === 1 ? { index: matches[0] } : null;
   };
   if (!(await portal.evaluate(portalIsReady, false).catch(() => false))) {
-    if (await open(portal, "https://i.seu.edu.cn/")) return { state: "login_required" };
+    if (await open(portal, portalEntry)) return { state: "login_required" };
     await portal.waitForFunction(portalIsReady, true, { timeout: 12000 }).catch(() => {});
   }
   if (await atLogin(portal)) return { state: "login_required" };

@@ -75,10 +75,10 @@ func TestPortalKeywordFlag(t *testing.T) {
 		args          []string
 		keyword, wire string
 	}{
-		{"no keyword", nil, "", `{"keyword":"","resume":false,"space":null,"url":"https://i.seu.edu.cn/"}`},
-		{"keyword", []string{"课表"}, "课表", `{"keyword":"课表","resume":false,"space":null,"url":"https://i.seu.edu.cn/"}`},
-		{"trimmed", []string{"  课表  "}, "课表", `{"keyword":"课表","resume":false,"space":null,"url":"https://i.seu.edu.cn/"}`},
-		{"resume", []string{"课表", "--resume", "--space", "08"}, "课表", `{"keyword":"课表","resume":true,"space":8,"url":"https://i.seu.edu.cn/"}`},
+		{"no keyword", nil, "", `{"keyword":"","resume":false,"space":null,"url":"https://i.seu.edu.cn/login"}`},
+		{"keyword", []string{"课表"}, "课表", `{"keyword":"课表","resume":false,"space":null,"url":"https://i.seu.edu.cn/login"}`},
+		{"trimmed", []string{"  课表  "}, "课表", `{"keyword":"课表","resume":false,"space":null,"url":"https://i.seu.edu.cn/login"}`},
+		{"resume", []string{"课表", "--resume", "--space", "08"}, "课表", `{"keyword":"课表","resume":true,"space":8,"url":"https://i.seu.edu.cn/login"}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			calls := stubPortalBrowser(t, `{"state":"empty","keyword":"`+test.keyword+`","services":[]}`)
@@ -224,6 +224,9 @@ function defer(delay, complete) {
 }
 const clicks = [];
 const visible = { getClientRects: () => [1] };
+// portal.js walks ancestors with getComputedStyle to tell a real loading
+// indicator from a faded one.
+globalThis.getComputedStyle = target => target.style ?? { display: "block", visibility: "visible", opacity: "1" };
 const define = (name, get) => Object.defineProperty(globalThis, name, { configurable: true, get });
 define("location", () => ({ origin: state.origin, pathname: state.path }));
 const contentWindow = {
@@ -282,7 +285,12 @@ const card = {
   querySelectorAll: selector => {
     if (selector.startsWith("input[placeholder=")) return [inputNode];
     if (selector === ".allServiceItem_input_button") return [buttonNode];
-    if (selector === '[class*="loading"]') return state.loading ? [visible] : [];
+    if (selector === '[class*="loading"]') {
+      if (state.fadedLoading) {
+        return [{ ...visible, parentElement: null, style: { display: "block", visibility: "visible", opacity: "0" } }];
+      }
+      return state.loading ? [visible] : [];
+    }
     if (selector === ".favoriteapp-center .we-tooltip.item") {
       return state.items.map(text => ({ getClientRects: () => [1], textContent: text }));
     }
@@ -317,6 +325,7 @@ const reset = patch => {
     entry: 1, active: false, activeAfterClick: true,
     panel: false, panelOnLoad: false, panelOnClick: true, inputValue: "",
     items: ["默认应用一", "默认应用二"], emptyText: null, loading: false, stuckLoading: false, resetInput: false,
+    fadedLoading: false,
     clock: 0, pending: [], inputMarks: {},
     remounts: 0, remountDelay: 100, remountItems: () => [],
     login: false, loginAfterSearch: false, loginDuringSettle: false, throwSearch: false,
@@ -407,6 +416,13 @@ async function scenarios() {
     await scenario("frame origin", "课表", { frameOrigin: "https://i.seu.example.com" }),
     await scenario("route", "课表", { path: "/", gotoPath: "/login" }),
     await scenario("origin", "课表", { path: "/", gotoOrigin: "https://i.seu.example.com" }),
+    // 统一认证回来后门户可能落在 /default/index.html：与应用中心同一份文档，必须能读。
+    // gotoPath 也要一起改，否则路由不被接受时 readPortal 会重新 open() 把路径救回去。
+    await scenario("default landing", "课表", {
+      path: "/default/index.html", gotoPath: "/default/index.html", nextItems: schedule,
+    }),
+    // 应用中心面板里的加载指示已经淡出（opacity 0）但仍占位：不能把它当成还在加载。
+    await scenario("faded loading", "课表", { nextItems: schedule, fadedLoading: true }),
   ];
 }
 `
@@ -422,7 +438,7 @@ async function scenarios() {
 		Truncated            bool
 		Clicks               []string
 	}
-	if err := json.Unmarshal(output, &outcomes); err != nil || len(outcomes) != 23 {
+	if err := json.Unmarshal(output, &outcomes); err != nil || len(outcomes) != 25 {
 		t.Fatalf("browser script returned %q: %v", output, err)
 	}
 	var raw []map[string]any
@@ -483,6 +499,16 @@ async function scenarios() {
 	// 搜索通道失效时，宁可报不可核验，也不能把未搜索的默认列表当成结果。
 	if got := outcomes[byName["probe fails"]]; got.State != "search_unverified" || len(got.Services) != 0 {
 		t.Fatalf("probe fails scenario: %+v", got)
+	}
+	// 统一认证回来后落在 /default/index.html 时必须照常读到搜索结果。
+	if got := outcomes[byName["default landing"]]; got.State != "ok" ||
+		!slices.Equal(got.Services, scheduleNames()) {
+		t.Fatalf("default landing scenario: %+v", got)
+	}
+	// 已经淡出的加载指示不能把已渲染的列表当成还在加载。
+	if got := outcomes[byName["faded loading"]]; got.State != "ok" ||
+		!slices.Equal(got.Services, scheduleNames()) {
+		t.Fatalf("faded loading scenario: %+v", got)
 	}
 	// 一直在重新渲染时不能把任何一次中间列表当成结果。
 	if got := outcomes[byName["remount forever"]]; !slices.Contains([]string{"search_unverified", "panel_unverified"}, got.State) ||

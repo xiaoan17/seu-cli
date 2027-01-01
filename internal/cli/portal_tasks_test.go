@@ -36,7 +36,13 @@ const node = (text, attrs = {}, children = {}) => ({
   querySelectorAll: selector => children[selector] ?? [],
   querySelector: selector => (children[selector] ?? [])[0] ?? null,
   getClientRects: () => (attrs.hidden ? [] : [{ width: 1, height: 1 }]),
+  // A node is its own ancestor chain: a style set here is what the view sees
+  // when it walks up from a loading indicator.
+  parentElement: attrs.parent ?? null,
+  style: { display: "block", visibility: "visible", opacity: "1", ...(attrs.style ?? {}) },
 });
+// The loading check walks ancestors with getComputedStyle.
+globalThis.getComputedStyle = target => target.style;
 const tab = (text, active) => node(text, { classes: active ? ["pc-tab-item", "pc-tab-act"] : ["pc-tab-item"] });
 const card = (fields, hidden = false) => node("", { hidden }, {
   ".name": fields.name === null ? [] : [node(fields.name)],
@@ -50,7 +56,7 @@ const makeDocument = ({ tabs = [], mobileTabs = [], cards = [], empty = null, lo
     if (selector === ".pc-tab-item") return tabs;
     if (selector === ".common-tab .tab") return mobileTabs;
     if (selector === ".list-wrapper > .card") return cards;
-    if (selector === '[class*="loading"]') return loading ? [node("加载中")] : [];
+    if (selector === '[class*="loading"]') return loading ? [node("加载中", loading)] : [];
     return [];
   },
   querySelector: selector => (selector === ".common-empty" ? empty : null),
@@ -215,7 +221,7 @@ document = makeDocument({ tabs: [tab("我的待办", true), tab("我的申请", 
   cards: [card({ name: "甲", source: "乙", applyAt: null })] });`, nil},
 		{"loading mask", `
 resources = [request(applyUrl)];
-document = makeDocument({ ` + tabs + ` loading: true,
+document = makeDocument({ ` + tabs + ` loading: {},
   cards: [card({ name: "甲", source: "乙", applyAt: null })] });`, nil},
 		{"card without a name", `
 resources = [request(applyUrl)];
@@ -249,6 +255,34 @@ document = makeDocument({ ` + tabs + ` cards: [] });`, "origin_unverified"},
 			}
 			if _, present := reply["records"]; present && test.want != "list_ambiguous" {
 				t.Fatalf("an unverified page must not report records: %v", reply)
+			}
+		})
+	}
+}
+
+// 实测 uni-app 的 toast 图标在淡出动画结束后仍留在 DOM 里：祖先 opacity 已经是 0，
+// 但它自身仍有 layout box，getClientRects() 照样返回 1。只看 getClientRects() 会把
+// 已经渲染完的列表当成还在加载，所以必须逐级向上累计可见性。
+func TestPortalTasksViewIgnoresFadedLoadingIndicator(t *testing.T) {
+	for _, test := range []struct {
+		name, loading string
+	}{
+		{"its own opacity is 0", `{ style: { opacity: "0" } }`},
+		{"a transparent ancestor", `{ parent: node("", { style: { opacity: "0" } }) }`},
+		{"a display:none ancestor", `{ parent: node("", { style: { display: "none" } }) }`},
+		{"a visibility:hidden ancestor", `{ parent: node("", { style: { visibility: "hidden" } }) }`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			reply := portalTasksView(t, "我的申请", "/api/v1/flow/flowTaskInfo/flowTaskInfos/my/apply/page", `
+resources = [request(applyUrl)];
+document = makeDocument({
+  tabs: [tab("我的待办", false), tab("我的申请", true)],
+  loading: `+test.loading+`,
+  cards: [card({ name: "甲", source: "乙", applyAt: null })],
+});
+`)
+			if reply["state"] != "ok" {
+				t.Fatalf("a faded loading indicator must not hide a rendered list: %v", reply)
 			}
 		})
 	}

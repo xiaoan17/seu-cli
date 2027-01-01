@@ -16,7 +16,12 @@ import (
 var readPortalApps string
 
 const portalService = "信息门户应用中心"
-const portalHomeURL = "https://i.seu.edu.cn/"
+
+// 门户入口走统一认证的 /login，而不是直接打开首页。实测直接打开 /index.html 时，
+// 外壳的 axios 响应拦截器会因 WKWebView 不给响应头而抛出 TypeError（e.headers），
+// SPA 挂载不出来，应用中心 iframe 停在 about:blank；走 /login 会先拿 ticket 再回到
+// /index.html 或 /default/index.html，此时应用中心正常渲染。两者是同一份文档。
+const portalHomeURL = "https://i.seu.edu.cn/login"
 
 // 只读取门户当前可见的一批结果，不滚动、不翻页，也不代表全量应用。
 const portalScope = "portal_visible_results"
