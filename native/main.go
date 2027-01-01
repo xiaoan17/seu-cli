@@ -10,7 +10,7 @@ import (
 	"github.com/xiaoan17/seu-cli/internal/cli"
 )
 
-const version = "2.1.0"
+const version = "2027.1.1"
 
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	v := cli.Version

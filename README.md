@@ -32,6 +32,8 @@
 
 **v2.0.0 使用 MyGO 和系统 WebView。** 网页业务不再依赖 Ego Lite 或 ego-browser。已有用户请先阅读 [2.0 升级说明](docs/releases/v2.0.0.md)。旧版源码保留在 [archive/v0.13.0](https://github.com/xiaoan17/seu-cli/tree/archive/v0.13.0) 分支。
 
+**版本号自 2027.1.1 起改用年份加月份加当月序号**（2027.1.1 即 2027 年 1 月第 1 版）。门户、校园卡、待办与报修的修复以及新增的 `wiki` 命令组见 [2027.1.1 发版说明](docs/releases/v2027.1.1.md)。
+
 ### npm 全局安装（macOS / Linux / Windows）
 
 需要 **Node.js 18+**，支持 **macOS / Linux / Windows（arm64 与 x64）**。安装主包时会通过 `optionalDependencies` 自动按平台拉取对应原生二进制；macOS 额外附带 `seu-campus` 实时工作台辅助程序。
